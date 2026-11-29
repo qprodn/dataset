@@ -41,5 +41,5 @@ def file_service(database_url: str, storage_root: Path) -> Iterator[FileService]
 def client(database_url: str, storage_root: Path) -> Iterator[TestClient]:
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute("TRUNCATE file.stored_object, literature.literature")
-    with TestClient(create_app(database_url, storage_root)) as test_client:
+    with TestClient(create_app(database_url, LocalObjectStore(storage_root))) as test_client:
         yield test_client

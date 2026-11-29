@@ -8,6 +8,7 @@ from dataset_backend.literature.domain import (
     Literature,
     LiteratureChange,
     LiteratureNotFound,
+    LiteratureQuery,
     LiteratureRepository,
     UnsupportedOriginal,
     require_metadata,
@@ -61,8 +62,8 @@ class LiteratureService:
             raise
         return literature
 
-    def list(self) -> list[Literature]:
-        return self._repository.list()
+    def list(self, query: LiteratureQuery) -> list[Literature]:
+        return self._repository.list(query)
 
     def get(self, literature_id: UUID) -> Literature:
         literature = self._repository.get(literature_id)

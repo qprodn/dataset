@@ -26,6 +26,11 @@ class UnsupportedOriginal(Exception):
         super().__init__("original type is not accepted")
 
 
+class InvalidLiteratureQuery(Exception):
+    def __init__(self) -> None:
+        super().__init__("metadata key and value must both be set")
+
+
 @dataclass(frozen=True)
 class Literature:
     id: UUID
@@ -42,16 +47,40 @@ class LiteratureChange:
     metadata: dict[str, str] | None = None
 
 
+@dataclass(frozen=True)
+class LiteratureQuery:
+    name: str | None = None
+    metadata_key: str | None = None
+    metadata_value: str | None = None
+
+
 class LiteratureRepository(Protocol):
     def add(self, literature: Literature) -> None: ...
 
     def get(self, literature_id: UUID) -> Literature | None: ...
 
-    def list(self) -> list[Literature]: ...
+    def list(self, query: LiteratureQuery) -> list[Literature]: ...
 
     def save(self, literature: Literature) -> None: ...
 
     def delete(self, literature_id: UUID) -> None: ...
+
+
+def literature_query(
+    name: str | None,
+    metadata_key: str | None,
+    metadata_value: str | None,
+) -> LiteratureQuery:
+    cleaned_name = None if name is None or name.strip() == "" else name.strip()
+    key_set = metadata_key is not None and metadata_key.strip() != ""
+    value_set = metadata_value is not None and metadata_value.strip() != ""
+    if key_set != value_set:
+        raise InvalidLiteratureQuery()
+    return LiteratureQuery(
+        name=cleaned_name,
+        metadata_key=metadata_key if key_set else None,
+        metadata_value=metadata_value if value_set else None,
+    )
 
 
 def require_name(name: str) -> str:

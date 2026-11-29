@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>问题 · 电厂规程问答</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" title="返回项目列表">电厂规程问答</a>
+  <nav class="tabs" aria-label="项目"><a href="chunks.html" aria-current="false">文本块</a><a href="questions.html" class="active" aria-current="page">问题</a><a href="dataset.html" aria-current="false">数据集</a><a href="preference.html" aria-current="false">偏好样本</a><a href="eval.html" aria-current="false">评测题</a><a href="export-sft.html" aria-current="false">导出</a><a href="settings.html" aria-current="false">设置</a></nav>
+  <div class="model-switch" title="静态原型，不切换模型">
+    <span>本次使用的模型</span>
+    <span class="opt selected">规程模型-A</span>
+    <span class="opt">规程模型-B</span>
+  </div>
+</header>
+<main class="wrap">
+
+<div class="page-head">
+  <div>
+    <h1>问题</h1>
+    <p class="lead">题都挂在文本块上。这里看题，并为还没有答案的问题生成答案。问题文本只读。</p>
+  </div>
+  <a class="btn primary" href="generating.html">为还没有答案的问题生成答案</a>
+</div>
+<div class="table-card">
+<table>
+  <thead>
+    <tr><th scope="col">问题</th><th scope="col">领域标签</th><th scope="col">答案份数</th><th scope="col">来源文本块</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>锅炉启动前要检查哪些项目？</td>
+      <td>启停</td>
+      <td>2</td>
+      <td><a href="chunks.html#chunk-1">启动前检查</a></td>
+    </tr>
+    <tr>
+      <td>运行中压力异常时先看哪块表？</td>
+      <td>无</td>
+      <td>1</td>
+      <td><a href="chunks.html#chunk-2">压力记录</a></td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<p class="proto">两题目前都有答案。这个按钮仍进入生成中，用来标出出答案的入口。</p>
+
+</main>
+</body>
+</html>

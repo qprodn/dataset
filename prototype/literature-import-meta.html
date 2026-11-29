@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>入库 · 文献库</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">数据集制作</a>
+  <nav class="tabs" aria-label="全局"><a href="index.html" aria-current="false">项目</a><a href="literature.html" class="active" aria-current="page">文献库</a></nav>
+</header>
+<main class="wrap">
+
+<div class="page-head">
+  <div>
+    <h1>入库</h1>
+    <p class="lead">把一篇文献放进文献库。这里保存名称、抽出的文献正文和文献 metadata。</p>
+  </div>
+  <a class="btn" href="literature.html">返回文献库</a>
+</div>
+<section class="sheet ingest">
+  <div class="drop">
+    <p>把 pdf、doc、docx、txt、md、json、jsonl 拖到这里</p>
+    <div>
+      <span>给水泵运行规程.pdf</span>
+      <span>已读出正文</span>
+    </div>
+    <p class="hint">正文从文件抽出。文献名称和文献 metadata 由人填写，不从文件里读。</p>
+  </div>
+  <label>文献名称
+    <input type="text" value="给水泵运行规程" required>
+  </label>
+  <div class="meta-block">
+    <p>文献 metadata</p>
+    <div class="meta-grid">
+      <input type="text" aria-label="键" value="年份">
+      <input type="text" aria-label="值" value="2021">
+      <span class="btn add" aria-disabled="true">+</span>
+      <input type="text" aria-label="键" value="来源">
+      <input type="text" aria-label="值" value="电厂">
+      <a class="btn" href="literature-import.html">去掉</a>
+    </div>
+    <p class="proto">加号在这张画里不再增加第三行。</p>
+  </div>
+  <p class="callout info">入库保存文献名称、抽出的文献正文和文献 metadata。这里不切块，也不调用模型。已有项目里的文本块不会变。</p>
+  <div class="btn-row end">
+    <a class="btn" href="literature.html">取消</a>
+    <a class="btn primary" href="literature-imported.html">入库</a>
+  </div>
+</section>
+<p class="proto">这是静态页。去掉回到只有一行的入库页。入库打开的是另一张画好的列表，不会真的写入。</p>
+
+</main>
+</body>
+</html>

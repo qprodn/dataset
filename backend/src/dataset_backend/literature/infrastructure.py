@@ -7,7 +7,14 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Json
 
-from dataset_backend.literature.domain import Literature
+from dataset_backend.literature.domain import Literature, LiteratureQuery
+
+
+def _name_pattern(name: str | None) -> str | None:
+    if name is None:
+        return None
+    escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 class PostgresLiteratureRepository:
@@ -45,7 +52,7 @@ class PostgresLiteratureRepository:
             return None
         return self._literature(row)
 
-    def list(self) -> list[Literature]:
+    def list(self, query: LiteratureQuery) -> list[Literature]:
         with psycopg.Connection[DictRow].connect(
             self._database_url,
             autocommit=True,
@@ -55,8 +62,21 @@ class PostgresLiteratureRepository:
                 """
                 SELECT id, name, metadata, original_id, created_at, updated_at
                 FROM literature.literature
+                WHERE (
+                    %(name_pattern)s::text IS NULL
+                    OR name LIKE %(name_pattern)s ESCAPE '\\'
+                )
+                AND (
+                    %(metadata_key)s::text IS NULL
+                    OR metadata ->> %(metadata_key)s = %(metadata_value)s
+                )
                 ORDER BY created_at DESC, id DESC
-                """
+                """,
+                {
+                    "name_pattern": _name_pattern(query.name),
+                    "metadata_key": query.metadata_key,
+                    "metadata_value": query.metadata_value,
+                },
             ).fetchall()
         return [self._literature(row) for row in rows]
 

@@ -1,13 +1,14 @@
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
 
 from dataset_backend.file.application import FileService
-from dataset_backend.file.infrastructure import LocalObjectStore, PostgresObjectRepository
+from dataset_backend.file.config import build_object_store
+from dataset_backend.file.domain import ObjectStore
+from dataset_backend.file.infrastructure import PostgresObjectRepository
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.http import literature_router
 from dataset_backend.literature.infrastructure import PostgresLiteratureRepository
@@ -20,8 +21,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def create_app(database_url: str, storage_root: Path) -> FastAPI:
-    files = FileService(PostgresObjectRepository(database_url), LocalObjectStore(storage_root))
+def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
+    files = FileService(PostgresObjectRepository(database_url), object_store)
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files)
     app = FastAPI(title="dataset", lifespan=_lifespan)
     app.state.database_url = database_url
@@ -38,11 +39,7 @@ def _database_url() -> str:
     return os.environ.get("DATABASE_URL", "postgresql://localhost/dataset")
 
 
-def _storage_root() -> Path:
-    return Path(os.environ.get("FILE_STORAGE_ROOT", "data/objects"))
-
-
-app = create_app(_database_url(), _storage_root())
+app = create_app(_database_url(), build_object_store(os.environ))
 
 
 def main() -> None:

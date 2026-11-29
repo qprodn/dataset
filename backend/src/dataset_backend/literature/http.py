@@ -6,12 +6,14 @@ from pydantic import BaseModel, ConfigDict
 
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.domain import (
+    InvalidLiteratureQuery,
     InvalidMetadata,
     InvalidName,
     Literature,
     LiteratureChange,
     LiteratureNotFound,
     UnsupportedOriginal,
+    literature_query,
     require_metadata,
     require_name,
 )
@@ -49,8 +51,16 @@ def literature_router(service: LiteratureService) -> APIRouter:
         return _json(literature)
 
     @router.get("")
-    def list_literature() -> list[dict[str, object]]:
-        return [_json(literature) for literature in service.list()]
+    def list_literature(
+        name: str | None = None,
+        metadata_key: str | None = None,
+        metadata_value: str | None = None,
+    ) -> list[dict[str, object]]:
+        try:
+            query = literature_query(name, metadata_key, metadata_value)
+        except InvalidLiteratureQuery as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return [_json(literature) for literature in service.list(query)]
 
     @router.get("/{literature_id}")
     def get_literature(literature_id: UUID) -> dict[str, object]:

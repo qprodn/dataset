@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>导出偏好样本 · 电厂规程问答</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" title="返回项目列表">电厂规程问答</a>
+  <nav class="tabs" aria-label="项目"><a href="chunks.html" aria-current="false">文本块</a><a href="questions.html" aria-current="false">问题</a><a href="dataset.html" aria-current="false">数据集</a><a href="preference.html" aria-current="false">偏好样本</a><a href="eval.html" aria-current="false">评测题</a><a href="export-sft.html" class="active" aria-current="page">导出</a><a href="settings.html" aria-current="false">设置</a></nav>
+  <div class="model-switch" title="静态原型，不切换模型">
+    <span>本次使用的模型</span>
+    <span class="opt selected">规程模型-A</span>
+    <span class="opt">规程模型-B</span>
+  </div>
+</header>
+<main class="wrap">
+
+<div class="page-head">
+  <div>
+    <h1>导出</h1>
+    <p class="lead">偏好样本不套 Alpaca。prompt 是问题。chosen 和 rejected 是导出那一刻这两份答案上的文本。</p>
+  </div>
+</div>
+<nav class="subtabs" aria-label="导出"><a class="" href="export-sft.html">SFT</a><a class="active" href="export-pref.html">偏好样本</a><a class="" href="export-eval.html">评测题</a></nav>
+<div class="option-grid">
+<fieldset>
+  <legend>文件类型</legend>
+  <label class="radio"><input type="radio" name="file" checked> JSON</label>
+  <label class="radio"><input type="radio" name="file"> JSONL</label>
+</fieldset>
+<fieldset>
+  <legend>带上什么</legend>
+  <label class="check"><input type="checkbox" checked> 带思维链（拼在答案前面，形如 &lt;think&gt;…&lt;/think&gt; 加换行）</label>
+  <label class="check"><input type="checkbox" checked> 带 domain_label（默认开）</label>
+</fieldset>
+<fieldset>
+  <legend>字段清单</legend>
+  <label class="check"><input type="checkbox" checked> 文献标签 → source_tags</label>
+  <label class="check"><input type="checkbox" checked> 年份 → metadata</label>
+  <p class="hint">清单默认全选快照里的标签和键。领域标签不在这份清单里。</p>
+</fieldset>
+</div>
+<div class="preview">
+<h2>预览</h2>
+<p class="hint">属性同样来自来源文本块的快照：运行 / 2019。</p>
+<pre>{
+  "prompt": "锅炉启动前要检查哪些项目？",
+  "chosen": "&lt;think&gt;先看水位和安全附件，再按操作票。&lt;/think&gt;\n启动前确认水位正常、压力表投入、安全阀完好，然后按操作票升压。",
+  "rejected": "&lt;think&gt;从升压曲线开始写。&lt;/think&gt;\n直接点火升压，到额定压力后再检查附件。",
+  "domain_label": "启停",
+  "source_tags": ["运行"],
+  "metadata": { "年份": "2019" }
+}</pre>
+</div>
+<div class="btn-row end"><button class="btn primary" type="button">导出</button></div>
+<p class="proto">导出停在本页，不下载文件。</p>
+
+</main>
+</body>
+</html>

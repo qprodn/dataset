@@ -3,6 +3,7 @@ name = "dataset-backend"
 version = "0.1.0"
 requires-python = ">=3.15,<3.16"
 dependencies = [
+    "boto3>=1.35,<2",
     "fastapi[standard]>=0.165.0,<0.166",
     "psycopg[binary]>=3.2,<4",
 ]
@@ -16,6 +17,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "moto>=5,<6",
     "pyright>=1.1",
     "pytest>=8,<10",
     "tinypg>=0.1",

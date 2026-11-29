@@ -4,7 +4,9 @@
 
 ## file
 
-保存不透明字节。PostgreSQL 只存元数据：标识、原始文件名、媒体类型、字节数、SHA-256、存储键、创建时间。存储键就是标识。字节写到本机目录，目录由 `FILE_STORAGE_ROOT` 决定，默认 `data/objects`。端口是放入、读取、删除。删除时先删字节，再删元数据。对象已经不在，删除仍算成功。file 不检查扩展名。
+保存不透明字节。PostgreSQL 只存元数据：标识、原始文件名、媒体类型、字节数、SHA-256、存储键、创建时间。存储键就是标识。端口是放入、读取、删除。删除时先删字节，再删元数据。对象已经不在，删除仍算成功。file 不检查扩展名。
+
+一个进程只用一种字节存储，由 `OBJECT_STORE` 选择，默认 `local`。`local` 写到 `FILE_STORAGE_ROOT`，默认 `data/objects`。`s3` 用 S3 兼容接口，必填 `S3_ENDPOINT_URL`、`S3_BUCKET`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`。`S3_REGION` 默认 `us-east-1`，`S3_ADDRESSING_STYLE` 默认 `path`。程序不创建桶。不按对象混用两种存储，也不迁移已有字节。
 
 ## 文献
 
@@ -26,4 +28,4 @@
 
 ## 不做
 
-解析、文献正文、文献标签、更换原件、预训练导出、项目引用、切块、前端、S3。数据库连接用 `DATABASE_URL`，默认 `postgresql://localhost/dataset`。服务启动时创建两张表。
+解析、文献正文、文献标签、更换原件、预训练导出、项目引用、切块、前端、预签名下载。数据库连接用 `DATABASE_URL`，默认 `postgresql://localhost/dataset`。服务启动时创建两张表。

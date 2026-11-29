@@ -144,6 +144,134 @@ def test_health(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
 
 
+def test_search_matches_name_substring_and_exact_metadata(client: TestClient) -> None:
+    pump = _post(
+        client,
+        "给水泵运行规程",
+        "other.pdf",
+        b"pump",
+        '{"年份": "2021", "来源": "电厂"}',
+    )
+    repair = _post(client, "给水泵检修", "给水泵运行规程.pdf", b"repair", '{"年份": "2021"}')
+    boiler = _post(
+        client,
+        "锅炉运行规程",
+        "boiler.txt",
+        b"boiler",
+        '{"来源": "电厂", "年份": "2020"}',
+    )
+    assert pump.status_code == 201
+    assert repair.status_code == 201
+    assert boiler.status_code == 201
+
+    by_name = client.get("/literature", params={"name": "给水泵"})
+    assert by_name.status_code == 200
+    assert [item["name"] for item in by_name.json()] == ["给水泵检修", "给水泵运行规程"]
+
+    by_year = client.get(
+        "/literature",
+        params={"metadata_key": "年份", "metadata_value": "2021"},
+    )
+    assert [item["name"] for item in by_year.json()] == ["给水泵检修", "给水泵运行规程"]
+
+    both = client.get(
+        "/literature",
+        params={"name": "规程", "metadata_key": "来源", "metadata_value": "电厂"},
+    )
+    assert [item["name"] for item in both.json()] == ["锅炉运行规程", "给水泵运行规程"]
+
+    filename_only = client.get("/literature", params={"name": "other"})
+    assert filename_only.status_code == 200
+    assert filename_only.json() == []
+
+
+def test_name_query_strips_ends_and_keeps_inner_space(client: TestClient) -> None:
+    _ingest(client, "给水泵运行规程", "a.txt", b"a")
+    _ingest(client, "给水 泵", "b.txt", b"b")
+
+    stripped = client.get("/literature", params={"name": "  给水泵  "})
+    assert [item["name"] for item in stripped.json()] == ["给水泵运行规程"]
+
+    inner = client.get("/literature", params={"name": "给水 泵"})
+    assert [item["name"] for item in inner.json()] == ["给水 泵"]
+
+    blank = client.get("/literature", params={"name": "   "})
+    assert [item["name"] for item in blank.json()] == ["给水 泵", "给水泵运行规程"]
+
+
+def test_name_query_treats_like_wildcards_as_literal(client: TestClient) -> None:
+    _ingest(client, "100%负荷", "a.txt", b"a")
+    _ingest(client, "100负荷", "b.txt", b"b")
+    _ingest(client, "运_规程", "c.txt", b"c")
+    _ingest(client, r"路径\规程", "d.txt", b"d")
+
+    percent = client.get("/literature", params={"name": "%"})
+    assert [item["name"] for item in percent.json()] == ["100%负荷"]
+
+    underscore = client.get("/literature", params={"name": "_"})
+    assert [item["name"] for item in underscore.json()] == ["运_规程"]
+
+    slash = client.get("/literature", params={"name": "\\"})
+    assert [item["name"] for item in slash.json()] == ["路径\\规程"]
+
+
+def test_metadata_match_keeps_surrounding_space(client: TestClient) -> None:
+    _post(client, "甲", "a.txt", b"a", '{"年份": "2021 "}')
+    _post(client, "乙", "b.txt", b"b", '{"年份": "2021"}')
+
+    exact = client.get("/literature", params={"metadata_key": "年份", "metadata_value": "2021"})
+    assert [item["name"] for item in exact.json()] == ["乙"]
+
+    spaced = client.get(
+        "/literature",
+        params={"metadata_key": "年份", "metadata_value": "2021 "},
+    )
+    assert [item["name"] for item in spaced.json()] == ["甲"]
+
+    spaced_key = client.get(
+        "/literature",
+        params={"metadata_key": "年份 ", "metadata_value": "2021"},
+    )
+    assert spaced_key.json() == []
+
+
+def test_blank_metadata_query_lists_everything(client: TestClient) -> None:
+    _ingest(client, "给水泵运行规程", "a.txt", b"a")
+    listed = client.get(
+        "/literature",
+        params={"metadata_key": "  ", "metadata_value": " "},
+    )
+    assert listed.status_code == 200
+    assert [item["name"] for item in listed.json()] == ["给水泵运行规程"]
+
+
+def test_half_metadata_query_is_rejected(client: TestClient) -> None:
+    _ingest(client, "给水泵运行规程", "a.txt", b"a")
+
+    only_key = client.get("/literature", params={"metadata_key": "年份"})
+    only_value = client.get("/literature", params={"metadata_value": "2021"})
+    blank_value = client.get(
+        "/literature",
+        params={"metadata_key": "年份", "metadata_value": "   "},
+    )
+    empty_key = client.get(
+        "/literature",
+        params={"metadata_key": "", "metadata_value": "电厂"},
+    )
+
+    for response in (only_key, only_value, blank_value, empty_key):
+        assert response.status_code == 422
+        assert response.json()["detail"] == "metadata key and value must both be set"
+    assert [item["name"] for item in client.get("/literature").json()] == ["给水泵运行规程"]
+
+
+def test_search_with_no_match_is_an_empty_list(client: TestClient) -> None:
+    _ingest(client, "给水泵运行规程", "a.txt", b"a")
+    found = client.get("/literature", params={"name": "锅炉"})
+    assert found.status_code == 200
+    assert found.json() == []
+
+
 def _ingest(client: TestClient, name: str, filename: str, body: bytes) -> dict[str, object]:
     response = _post(client, name, filename, body, "{}")
     assert response.status_code == 201
