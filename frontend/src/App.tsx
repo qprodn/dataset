@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { Shell } from "./Shell"
+import { MissingPage } from "./pages/MissingPage"
 import { NewProject } from "./pages/NewProject"
 import { ProjectImport } from "./pages/ProjectImport"
 import { ProjectLiterature } from "./pages/ProjectLiterature"
@@ -14,6 +15,7 @@ export default function App() {
         <Route element={<Shell />}>
           <Route index element={<Projects />} />
           <Route path="projects/new" element={<NewProject />} />
+          <Route path="*" element={<MissingPage />} />
         </Route>
         <Route path="projects/:projectId" element={<ProjectShell />}>
           <Route index element={<Navigate to="literature" replace />} />
