@@ -1,23 +1,23 @@
-import type { MetaRow } from "./metadata"
+import { withBlankRow, type MetaRow } from "./metadata"
 
 type MetadataFieldsProps = {
   rows: MetaRow[]
   onChange: (rows: MetaRow[]) => void
+  title?: string
 }
 
-export function MetadataFields({ rows, onChange }: MetadataFieldsProps) {
+export function MetadataFields({ rows, onChange, title = "文献 metadata" }: MetadataFieldsProps) {
   function update(index: number, patch: Partial<MetaRow>) {
     onChange(rows.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)))
   }
 
   function remove(index: number) {
-    const next = rows.filter((_, rowIndex) => rowIndex !== index)
-    onChange(next.length === 0 ? [{ key: "", value: "" }] : next)
+    onChange(withBlankRow(rows.filter((_, rowIndex) => rowIndex !== index)))
   }
 
   return (
     <div className="meta-block">
-      <p>文献 metadata</p>
+      <p>{title}</p>
       {rows.map((row, index) => (
         <div className="meta-grid" key={index}>
           <input

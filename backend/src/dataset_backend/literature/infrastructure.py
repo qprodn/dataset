@@ -5,9 +5,15 @@ from uuid import UUID
 
 import psycopg
 from psycopg.rows import DictRow, dict_row
-from psycopg.types.json import Json
 
 from dataset_backend.literature.domain import Literature, LiteratureQuery
+from dataset_backend.metadata.domain import LITERATURE, MetadataOwner
+from dataset_backend.metadata.infrastructure import (
+    delete_entries,
+    load_entries,
+    load_many_entries,
+    replace_entries,
+)
 
 
 def _name_pattern(name: str | None) -> str | None:
@@ -22,101 +28,116 @@ class PostgresLiteratureRepository:
         self._database_url = database_url
 
     def add(self, literature: Literature) -> None:
-        with psycopg.connect(self._database_url, autocommit=True) as connection:
+        with psycopg.connect(self._database_url) as connection:
             connection.execute(
                 """
                 INSERT INTO literature.literature (
-                    id, name, metadata, original_id, created_at, updated_at
+                    id, name, original_id, created_at, updated_at
                 ) VALUES (
-                    %(id)s, %(name)s, %(metadata)s, %(original_id)s, %(created_at)s, %(updated_at)s
+                    %(id)s, %(name)s, %(original_id)s, %(created_at)s, %(updated_at)s
                 )
                 """,
                 self._params(literature),
             )
+            replace_entries(connection, _owner(literature.id), literature.metadata)
 
     def get(self, literature_id: UUID) -> Literature | None:
-        with psycopg.Connection[DictRow].connect(
-            self._database_url,
-            autocommit=True,
-            row_factory=dict_row,
-        ) as connection:
+        with self._connect() as connection:
             row = connection.execute(
                 """
-                SELECT id, name, metadata, original_id, created_at, updated_at
+                SELECT id, name, original_id, created_at, updated_at
                 FROM literature.literature
                 WHERE id = %(id)s
                 """,
                 {"id": literature_id},
             ).fetchone()
-        if row is None:
-            return None
-        return self._literature(row)
+            if row is None:
+                return None
+            metadata = load_entries(connection, _owner(literature_id))
+        return self._literature(row, metadata)
 
     def list(self, query: LiteratureQuery) -> list[Literature]:
-        with psycopg.Connection[DictRow].connect(
-            self._database_url,
-            autocommit=True,
-            row_factory=dict_row,
-        ) as connection:
+        with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT id, name, metadata, original_id, created_at, updated_at
+                SELECT id, name, original_id, created_at, updated_at
                 FROM literature.literature
                 WHERE (
                     %(name_pattern)s::text IS NULL
                     OR name LIKE %(name_pattern)s ESCAPE '\\'
                 )
-                AND (
-                    %(metadata_key)s::text IS NULL
-                    OR metadata ->> %(metadata_key)s = %(metadata_value)s
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM unnest(%(match_keys)s::text[], %(match_values)s::text[])
+                        AS wanted(entry_key, entry_value)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM metadata.entry entry
+                        WHERE entry.owner_type = 'literature'
+                          AND entry.owner_id = literature.literature.id
+                          AND entry.key = wanted.entry_key
+                          AND entry.value = wanted.entry_value
+                    )
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM unnest(%(has_keys)s::text[]) AS wanted(entry_key)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM metadata.entry entry
+                        WHERE entry.owner_type = 'literature'
+                          AND entry.owner_id = literature.literature.id
+                          AND entry.key = wanted.entry_key
+                    )
                 )
                 ORDER BY created_at DESC, id DESC
                 """,
                 {
                     "name_pattern": _name_pattern(query.name),
-                    "metadata_key": query.metadata_key,
-                    "metadata_value": query.metadata_value,
+                    "match_keys": [match.key for match in query.matches],
+                    "match_values": [match.value for match in query.matches],
+                    "has_keys": list(query.has_keys),
                 },
             ).fetchall()
-        return [self._literature(row) for row in rows]
+            entries = load_many_entries(
+                connection, LITERATURE, [row["id"] for row in rows]
+            )
+        return [self._literature(row, entries.get(row["id"], {})) for row in rows]
 
     def save(self, literature: Literature) -> None:
-        with psycopg.connect(self._database_url, autocommit=True) as connection:
+        with psycopg.connect(self._database_url) as connection:
             connection.execute(
                 """
                 UPDATE literature.literature
-                SET name = %(name)s, metadata = %(metadata)s, updated_at = %(updated_at)s
+                SET name = %(name)s, updated_at = %(updated_at)s
                 WHERE id = %(id)s
                 """,
                 self._params(literature),
             )
+            replace_entries(connection, _owner(literature.id), literature.metadata)
 
     def delete(self, literature_id: UUID) -> None:
-        with psycopg.connect(self._database_url, autocommit=True) as connection:
+        with psycopg.connect(self._database_url) as connection:
             connection.execute(
                 "DELETE FROM literature.literature WHERE id = %(id)s",
                 {"id": literature_id},
             )
+            delete_entries(connection, _owner(literature_id))
+
+    def _connect(self) -> psycopg.Connection[DictRow]:
+        return psycopg.Connection[DictRow].connect(
+            self._database_url,
+            row_factory=dict_row,
+        )
 
     def _params(self, literature: Literature) -> dict[str, object]:
         return {
             "id": literature.id,
             "name": literature.name,
-            "metadata": Json(literature.metadata),
             "original_id": literature.original_id,
             "created_at": literature.created_at,
             "updated_at": literature.updated_at,
         }
 
-    def _literature(self, row: Mapping[str, Any]) -> Literature:
-        raw_metadata = row["metadata"]
-        if not isinstance(raw_metadata, dict):
-            raise TypeError("literature metadata must be an object")
-        metadata: dict[str, str] = {}
-        for key, value in raw_metadata.items():
-            if not isinstance(key, str) or not isinstance(value, str):
-                raise TypeError("literature metadata must be strings")
-            metadata[key] = value
+    def _literature(self, row: Mapping[str, Any], metadata: dict[str, str]) -> Literature:
         literature_id = row["id"]
         original_id = row["original_id"]
         name = row["name"]
@@ -136,6 +157,10 @@ class PostgresLiteratureRepository:
             created_at=_utc(created_at),
             updated_at=_utc(updated_at),
         )
+
+
+def _owner(literature_id: UUID) -> MetadataOwner:
+    return MetadataOwner(type=LITERATURE, id=literature_id)
 
 
 def _utc(value: datetime) -> datetime:

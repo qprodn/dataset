@@ -30,7 +30,7 @@ def storage_root(tmp_path: Path) -> Path:
 @pytest.fixture
 def file_service(database_url: str, storage_root: Path) -> Iterator[FileService]:
     with psycopg.connect(database_url, autocommit=True) as connection:
-        connection.execute("TRUNCATE file.stored_object, literature.literature")
+        connection.execute("TRUNCATE file.stored_object, literature.literature, metadata.entry")
     yield FileService(
         PostgresObjectRepository(database_url),
         LocalObjectStore(storage_root),
@@ -40,6 +40,6 @@ def file_service(database_url: str, storage_root: Path) -> Iterator[FileService]
 @pytest.fixture
 def client(database_url: str, storage_root: Path) -> Iterator[TestClient]:
     with psycopg.connect(database_url, autocommit=True) as connection:
-        connection.execute("TRUNCATE file.stored_object, literature.literature")
+        connection.execute("TRUNCATE file.stored_object, literature.literature, metadata.entry")
     with TestClient(create_app(database_url, LocalObjectStore(storage_root))) as test_client:
         yield test_client

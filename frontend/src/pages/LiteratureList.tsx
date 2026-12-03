@@ -1,20 +1,25 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { errorMessage, listLiterature, type Literature } from "../api"
+import { MetadataFields } from "../MetadataFields"
 import {
+  conditionRows,
   literaturePath,
   literatureSearch,
   searchHasConstraint,
   validatedSearch,
+  type MetadataCondition,
 } from "../literatureSearch"
+
+const CONDITION_TITLE = "文献 metadata 条件（左键右值，都填，精确匹配；多行要同时满足）"
 
 export function LiteratureList() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryString = searchParams.toString()
   const applied = literatureSearch(searchParams)
   const [name, setName] = useState(applied.name)
-  const [metadataKey, setMetadataKey] = useState(applied.metadataKey)
-  const [metadataValue, setMetadataValue] = useState(applied.metadataValue)
+  const [rows, setRows] = useState<MetadataCondition[]>(() => conditionRows(applied))
+  const [hasKeys, setHasKeys] = useState(applied.hasKeys)
   const [items, setItems] = useState<Literature[] | null>(null)
   const [error, setError] = useState("")
   const [formError, setFormError] = useState("")
@@ -23,8 +28,8 @@ export function LiteratureList() {
     const params = new URLSearchParams(queryString)
     const next = literatureSearch(params)
     setName(next.name)
-    setMetadataKey(next.metadataKey)
-    setMetadataValue(next.metadataValue)
+    setRows(conditionRows(next))
+    setHasKeys(next.hasKeys)
     const parsed = validatedSearch(next)
     if (!parsed.ok) {
       setFormError(parsed.message)
@@ -51,7 +56,7 @@ export function LiteratureList() {
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const parsed = validatedSearch({ name, metadataKey, metadataValue })
+    const parsed = validatedSearch({ name, conditions: rows, hasKeys })
     if (!parsed.ok) {
       setFormError(parsed.message)
       setItems(null)
@@ -93,17 +98,10 @@ export function LiteratureList() {
           <input type="text" value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label>
-          键
-          <input type="text" value={metadataKey} onChange={(event) => setMetadataKey(event.target.value)} />
+          有这个键（可多个，用逗号隔开；可以不填）
+          <input type="text" value={hasKeys} onChange={(event) => setHasKeys(event.target.value)} />
         </label>
-        <label>
-          值
-          <input
-            type="text"
-            value={metadataValue}
-            onChange={(event) => setMetadataValue(event.target.value)}
-          />
-        </label>
+        <MetadataFields rows={rows} onChange={setRows} title={CONDITION_TITLE} />
         <div className="btn-row">
           <button className="btn primary" type="submit">
             检索

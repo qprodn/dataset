@@ -3,9 +3,14 @@ export type MetaRow = {
   value: string
 }
 
-export function rowsFromMetadata(metadata: Record<string, string>): MetaRow[] {
-  const rows = Object.entries(metadata).map(([key, value]) => ({ key, value }))
+export const PAIR_MESSAGE = "文献 metadata 的键和值要成对填写"
+
+export function withBlankRow(rows: MetaRow[]): MetaRow[] {
   return rows.length === 0 ? [{ key: "", value: "" }] : rows
+}
+
+export function rowsFromMetadata(metadata: Record<string, string>): MetaRow[] {
+  return withBlankRow(Object.entries(metadata).map(([key, value]) => ({ key, value })))
 }
 
 export function metadataFromRows(
@@ -18,7 +23,7 @@ export function metadataFromRows(
     const valueBlank = row.value.trim() === ""
     if (keyBlank && valueBlank) continue
     if (keyBlank || valueBlank) {
-      return { ok: false, message: "文献 metadata 的键和值要成对填写" }
+      return { ok: false, message: PAIR_MESSAGE }
     }
     if (seen.has(row.key)) {
       return { ok: false, message: "同一篇文献里，metadata 的键不能重复" }

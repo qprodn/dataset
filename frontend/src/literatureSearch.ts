@@ -1,17 +1,29 @@
+import { PAIR_MESSAGE, withBlankRow, type MetaRow } from "./metadata"
+
+export type MetadataCondition = MetaRow
+
 export type LiteratureSearch = {
   name: string
-  metadataKey: string
-  metadataValue: string
+  conditions: MetadataCondition[]
+  hasKeys: string
 }
 
-const PAIR_MESSAGE = "文献 metadata 的键和值要成对填写"
-
 export function literatureSearch(params: URLSearchParams): LiteratureSearch {
+  const keys = params.getAll("metadata_key")
+  const values = params.getAll("metadata_value")
+  const conditions = Array.from({ length: Math.max(keys.length, values.length) }, (_, index) => ({
+    key: keys[index] ?? "",
+    value: values[index] ?? "",
+  }))
   return {
     name: params.get("name") ?? "",
-    metadataKey: params.get("metadata_key") ?? "",
-    metadataValue: params.get("metadata_value") ?? "",
+    conditions,
+    hasKeys: params.getAll("metadata_has").join(", "),
   }
+}
+
+export function conditionRows(search: LiteratureSearch): MetadataCondition[] {
+  return withBlankRow(search.conditions)
 }
 
 export function literaturePath(pathname: string, params: URLSearchParams): string {
@@ -23,14 +35,18 @@ export function validatedSearch(
   search: LiteratureSearch,
 ): { ok: true; params: URLSearchParams } | { ok: false; message: string } {
   const name = search.name.trim()
-  const keyBlank = search.metadataKey.trim() === ""
-  const valueBlank = search.metadataValue.trim() === ""
-  if (keyBlank !== valueBlank) return { ok: false, message: PAIR_MESSAGE }
   const params = new URLSearchParams()
   if (name !== "") params.set("name", name)
-  if (!keyBlank) {
-    params.set("metadata_key", search.metadataKey)
-    params.set("metadata_value", search.metadataValue)
+  for (const condition of search.conditions) {
+    const keyBlank = condition.key.trim() === ""
+    const valueBlank = condition.value.trim() === ""
+    if (keyBlank && valueBlank) continue
+    if (keyBlank || valueBlank) return { ok: false, message: PAIR_MESSAGE }
+    params.append("metadata_key", condition.key)
+    params.append("metadata_value", condition.value)
+  }
+  for (const key of splitKeys(search.hasKeys)) {
+    params.append("metadata_has", key)
   }
   return { ok: true, params }
 }
@@ -38,7 +54,16 @@ export function validatedSearch(
 export function searchHasConstraint(search: LiteratureSearch): boolean {
   return (
     search.name.trim() !== "" ||
-    search.metadataKey.trim() !== "" ||
-    search.metadataValue.trim() !== ""
+    search.conditions.some(
+      (condition) => condition.key.trim() !== "" || condition.value.trim() !== "",
+    ) ||
+    splitKeys(search.hasKeys).length > 0
   )
+}
+
+function splitKeys(text: string): string[] {
+  return text
+    .split(/[,，]/)
+    .map((key) => key.trim())
+    .filter((key) => key !== "")
 }

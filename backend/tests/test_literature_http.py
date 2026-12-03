@@ -1,5 +1,6 @@
 from uuid import UUID
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -133,6 +134,24 @@ def test_delete_removes_the_literature_and_its_original(client: TestClient, file
         file_service.read(original_id)
 
 
+def test_delete_leaves_no_metadata_rows_behind(client: TestClient, database_url: str) -> None:
+    created = _post(client, "规程", "a.txt", b"x", '{"年份": "2021"}').json()
+    literature_id = created["id"]
+    assert isinstance(literature_id, str)
+
+    assert client.delete(f"/literature/{literature_id}").status_code == 204
+
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        remaining = connection.execute(
+            """
+            SELECT count(*) FROM metadata.entry
+            WHERE owner_type = 'literature' AND owner_id = %(id)s
+            """,
+            {"id": UUID(literature_id)},
+        ).fetchone()
+    assert remaining == (0,)
+
+
 def test_missing_literature_is_not_found(client: TestClient) -> None:
     missing = "00000000-0000-7000-8000-000000000001"
     assert client.get(f"/literature/{missing}").status_code == 404
@@ -185,6 +204,28 @@ def test_search_matches_name_substring_and_exact_metadata(client: TestClient) ->
     assert filename_only.json() == []
 
 
+def test_search_requires_every_metadata_condition(client: TestClient) -> None:
+    both = _post(client, "甲", "a.txt", b"a", '{"年份": "2021", "来源": "电厂"}')
+    year_only = _post(client, "乙", "b.txt", b"b", '{"年份": "2021", "来源": "电网"}')
+    source_only = _post(client, "丙", "c.txt", b"c", '{"年份": "2020", "来源": "电厂"}')
+    assert both.status_code == 201
+    assert year_only.status_code == 201
+    assert source_only.status_code == 201
+
+    found = client.get(
+        "/literature",
+        params=[
+            ("metadata_key", "年份"),
+            ("metadata_value", "2021"),
+            ("metadata_key", "来源"),
+            ("metadata_value", "电厂"),
+        ],
+    )
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["甲"]
+
+
 def test_name_query_strips_ends_and_keeps_inner_space(client: TestClient) -> None:
     _ingest(client, "给水泵运行规程", "a.txt", b"a")
     _ingest(client, "给水 泵", "b.txt", b"b")
@@ -233,6 +274,65 @@ def test_metadata_match_keeps_surrounding_space(client: TestClient) -> None:
         params={"metadata_key": "年份 ", "metadata_value": "2021"},
     )
     assert spaced_key.json() == []
+
+
+def test_search_matches_literature_that_has_a_metadata_key(client: TestClient) -> None:
+    secret = _post(client, "甲", "a.txt", b"a", '{"密级": "内部", "年份": "2021"}')
+    public = _post(client, "乙", "b.txt", b"b", '{"年份": "2021"}')
+    assert secret.status_code == 201
+    assert public.status_code == 201
+
+    found = client.get("/literature", params={"metadata_has": "密级"})
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["甲"]
+
+
+def test_search_combines_name_and_every_metadata_condition(client: TestClient) -> None:
+    wanted = _post(
+        client, "给水泵运行规程", "a.txt", b"a", '{"年份": "2021", "来源": "电厂", "密级": "内部"}'
+    )
+    other_source = _post(
+        client, "给水泵检修", "b.txt", b"b", '{"年份": "2021", "来源": "电网", "密级": "内部"}'
+    )
+    other_name = _post(
+        client, "锅炉运行规程", "c.txt", b"c", '{"年份": "2021", "来源": "电厂", "密级": "内部"}'
+    )
+    without_key = _post(
+        client, "给水泵说明书", "d.txt", b"d", '{"年份": "2021", "来源": "电厂"}'
+    )
+    assert wanted.status_code == 201
+    assert other_source.status_code == 201
+    assert other_name.status_code == 201
+    assert without_key.status_code == 201
+
+    found = client.get(
+        "/literature",
+        params=[
+            ("name", "给水泵"),
+            ("metadata_key", "年份"),
+            ("metadata_value", "2021"),
+            ("metadata_key", "来源"),
+            ("metadata_value", "电厂"),
+            ("metadata_has", "密级"),
+        ],
+    )
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["给水泵运行规程"]
+
+
+def test_unequal_metadata_key_and_value_counts_are_rejected(client: TestClient) -> None:
+    _ingest(client, "给水泵运行规程", "a.txt", b"a")
+
+    response = client.get(
+        "/literature",
+        params=[("metadata_key", "年份"), ("metadata_key", "来源"), ("metadata_value", "2021")],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "metadata key and value must both be set"
+    assert [item["name"] for item in client.get("/literature").json()] == ["给水泵运行规程"]
 
 
 def test_blank_metadata_query_lists_everything(client: TestClient) -> None:

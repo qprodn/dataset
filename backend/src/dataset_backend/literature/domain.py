@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -48,10 +49,16 @@ class LiteratureChange:
 
 
 @dataclass(frozen=True)
+class MetadataMatch:
+    key: str
+    value: str
+
+
+@dataclass(frozen=True)
 class LiteratureQuery:
     name: str | None = None
-    metadata_key: str | None = None
-    metadata_value: str | None = None
+    matches: tuple[MetadataMatch, ...] = ()
+    has_keys: tuple[str, ...] = ()
 
 
 class LiteratureRepository(Protocol):
@@ -68,19 +75,23 @@ class LiteratureRepository(Protocol):
 
 def literature_query(
     name: str | None,
-    metadata_key: str | None,
-    metadata_value: str | None,
+    metadata_keys: Sequence[str],
+    metadata_values: Sequence[str],
+    metadata_has: Sequence[str],
 ) -> LiteratureQuery:
     cleaned_name = None if name is None or name.strip() == "" else name.strip()
-    key_set = metadata_key is not None and metadata_key.strip() != ""
-    value_set = metadata_value is not None and metadata_value.strip() != ""
-    if key_set != value_set:
+    if len(metadata_keys) != len(metadata_values):
         raise InvalidLiteratureQuery()
-    return LiteratureQuery(
-        name=cleaned_name,
-        metadata_key=metadata_key if key_set else None,
-        metadata_value=metadata_value if value_set else None,
-    )
+    matches: list[MetadataMatch] = []
+    for key, value in zip(metadata_keys, metadata_values):
+        key_set = key.strip() != ""
+        value_set = value.strip() != ""
+        if key_set != value_set:
+            raise InvalidLiteratureQuery()
+        if key_set:
+            matches.append(MetadataMatch(key=key, value=value))
+    has_keys = tuple(key for key in metadata_has if key.strip() != "")
+    return LiteratureQuery(name=cleaned_name, matches=tuple(matches), has_keys=has_keys)
 
 
 def require_name(name: str) -> str:

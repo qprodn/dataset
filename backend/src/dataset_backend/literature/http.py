@@ -1,7 +1,8 @@
 import json
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict
 
 from dataset_backend.literature.application import LiteratureService
@@ -53,11 +54,12 @@ def literature_router(service: LiteratureService) -> APIRouter:
     @router.get("")
     def list_literature(
         name: str | None = None,
-        metadata_key: str | None = None,
-        metadata_value: str | None = None,
+        metadata_key: Annotated[list[str], Query()] = [],
+        metadata_value: Annotated[list[str], Query()] = [],
+        metadata_has: Annotated[list[str], Query()] = [],
     ) -> list[dict[str, object]]:
         try:
-            query = literature_query(name, metadata_key, metadata_value)
+            query = literature_query(name, metadata_key, metadata_value, metadata_has)
         except InvalidLiteratureQuery as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return [_json(literature) for literature in service.list(query)]
