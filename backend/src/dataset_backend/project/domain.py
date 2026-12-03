@@ -20,6 +20,7 @@ class Project:
     id: UUID
     name: str
     created_at: datetime
+    literature_count: int
 
 
 class ProjectRepository(Protocol):

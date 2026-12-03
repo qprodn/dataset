@@ -14,6 +14,7 @@ from dataset_backend.literature.domain import (
     require_metadata,
     require_name,
 )
+from dataset_backend.project.application import ProjectService
 
 ORIGINAL_MEDIA_TYPES = {
     ".pdf": "application/pdf",
@@ -27,9 +28,15 @@ ORIGINAL_MEDIA_TYPES = {
 
 
 class LiteratureService:
-    def __init__(self, repository: LiteratureRepository, files: FileService) -> None:
+    def __init__(
+        self,
+        repository: LiteratureRepository,
+        files: FileService,
+        projects: ProjectService,
+    ) -> None:
         self._repository = repository
         self._files = files
+        self._projects = projects
 
     def ingest(
         self,
@@ -37,7 +44,10 @@ class LiteratureService:
         metadata: object,
         original_name: str,
         body: bytes,
+        project_id: UUID | None = None,
     ) -> Literature:
+        if project_id is not None:
+            self._projects.get(project_id)
         cleaned_name = require_name(name)
         parsed_metadata = require_metadata(metadata)
         media_type = media_type_for(original_name)
@@ -49,6 +59,7 @@ class LiteratureService:
         now = datetime.now(UTC)
         literature = Literature(
             id=uuid7(),
+            project_id=project_id,
             name=cleaned_name,
             metadata=parsed_metadata,
             original_id=stored.id,
@@ -64,6 +75,10 @@ class LiteratureService:
 
     def list(self, query: LiteratureQuery) -> list[Literature]:
         return self._repository.list(query)
+
+    def list_in_project(self, project_id: UUID) -> list[Literature]:
+        self._projects.get(project_id)
+        return self._repository.list_in_project(project_id)
 
     def get(self, literature_id: UUID) -> Literature:
         literature = self._repository.get(literature_id)

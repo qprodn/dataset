@@ -6,6 +6,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
+from dataset_backend.literature.infrastructure import count_by_project
 from dataset_backend.project.domain import Project
 
 
@@ -33,9 +34,10 @@ class PostgresProjectRepository:
                 """,
                 {"id": project_id},
             ).fetchone()
-        if row is None:
-            return None
-        return self._project(row)
+            if row is None:
+                return None
+            counts = count_by_project(connection, [project_id])
+        return self._project(row, counts.get(project_id, 0))
 
     def list(self) -> list[Project]:
         with self._connect() as connection:
@@ -46,7 +48,8 @@ class PostgresProjectRepository:
                 ORDER BY created_at DESC, id DESC
                 """
             ).fetchall()
-        return [self._project(row) for row in rows]
+            counts = count_by_project(connection, [row["id"] for row in rows])
+        return [self._project(row, counts.get(row["id"], 0)) for row in rows]
 
     def _connect(self) -> psycopg.Connection[DictRow]:
         return psycopg.Connection[DictRow].connect(
@@ -57,7 +60,7 @@ class PostgresProjectRepository:
     def _params(self, project: Project) -> dict[str, object]:
         return {"id": project.id, "name": project.name, "created_at": project.created_at}
 
-    def _project(self, row: Mapping[str, Any]) -> Project:
+    def _project(self, row: Mapping[str, Any], literature_count: int) -> Project:
         project_id = row["id"]
         name = row["name"]
         created_at = row["created_at"]
@@ -67,7 +70,14 @@ class PostgresProjectRepository:
             raise TypeError("project name must be a string")
         if not isinstance(created_at, datetime):
             raise TypeError("project timestamps must be datetimes")
-        return Project(id=project_id, name=name, created_at=_utc(created_at))
+        if not isinstance(literature_count, int):
+            raise TypeError("project literature counts must be integers")
+        return Project(
+            id=project_id,
+            name=name,
+            created_at=_utc(created_at),
+            literature_count=literature_count,
+        )
 
 
 def _utc(value: datetime) -> datetime:

@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -32,9 +32,10 @@ class PostgresLiteratureRepository:
             connection.execute(
                 """
                 INSERT INTO literature.literature (
-                    id, name, original_id, created_at, updated_at
+                    id, project_id, name, original_id, created_at, updated_at
                 ) VALUES (
-                    %(id)s, %(name)s, %(original_id)s, %(created_at)s, %(updated_at)s
+                    %(id)s, %(project_id)s, %(name)s, %(original_id)s,
+                    %(created_at)s, %(updated_at)s
                 )
                 """,
                 self._params(literature),
@@ -45,7 +46,7 @@ class PostgresLiteratureRepository:
         with self._connect() as connection:
             row = connection.execute(
                 """
-                SELECT id, name, original_id, created_at, updated_at
+                SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
                 WHERE id = %(id)s
                 """,
@@ -60,7 +61,7 @@ class PostgresLiteratureRepository:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT id, name, original_id, created_at, updated_at
+                SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
                 WHERE (
                     %(name_pattern)s::text IS NULL
@@ -102,6 +103,22 @@ class PostgresLiteratureRepository:
             )
         return [self._literature(row, entries.get(row["id"], {})) for row in rows]
 
+    def list_in_project(self, project_id: UUID) -> list[Literature]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT id, project_id, name, original_id, created_at, updated_at
+                FROM literature.literature
+                WHERE project_id = %(project_id)s
+                ORDER BY created_at DESC, id DESC
+                """,
+                {"project_id": project_id},
+            ).fetchall()
+            entries = load_many_entries(
+                connection, LITERATURE, [row["id"] for row in rows]
+            )
+        return [self._literature(row, entries.get(row["id"], {})) for row in rows]
+
     def save(self, literature: Literature) -> None:
         with psycopg.connect(self._database_url) as connection:
             connection.execute(
@@ -131,6 +148,7 @@ class PostgresLiteratureRepository:
     def _params(self, literature: Literature) -> dict[str, object]:
         return {
             "id": literature.id,
+            "project_id": literature.project_id,
             "name": literature.name,
             "original_id": literature.original_id,
             "created_at": literature.created_at,
@@ -139,24 +157,44 @@ class PostgresLiteratureRepository:
 
     def _literature(self, row: Mapping[str, Any], metadata: dict[str, str]) -> Literature:
         literature_id = row["id"]
+        project_id = row["project_id"]
         original_id = row["original_id"]
         name = row["name"]
         created_at = row["created_at"]
         updated_at = row["updated_at"]
         if not isinstance(literature_id, UUID) or not isinstance(original_id, UUID):
             raise TypeError("literature ids must be uuids")
+        if project_id is not None and not isinstance(project_id, UUID):
+            raise TypeError("literature project ids must be uuids")
         if not isinstance(name, str):
             raise TypeError("literature name must be a string")
         if not isinstance(created_at, datetime) or not isinstance(updated_at, datetime):
             raise TypeError("literature timestamps must be datetimes")
         return Literature(
             id=literature_id,
+            project_id=project_id,
             name=name,
             metadata=metadata,
             original_id=original_id,
             created_at=_utc(created_at),
             updated_at=_utc(updated_at),
         )
+
+
+def count_by_project(
+    connection: psycopg.Connection[Any], project_ids: Sequence[UUID]
+) -> dict[UUID, int]:
+    with connection.cursor(row_factory=dict_row) as cursor:
+        rows = cursor.execute(
+            """
+            SELECT project_id, count(*) AS total
+            FROM literature.literature
+            WHERE project_id = ANY(%(project_ids)s)
+            GROUP BY project_id
+            """,
+            {"project_ids": list(project_ids)},
+        ).fetchall()
+    return {row["project_id"]: row["total"] for row in rows}
 
 
 def _owner(literature_id: UUID) -> MetadataOwner:

@@ -44,6 +44,13 @@ CREATE TABLE IF NOT EXISTS project.project (
     name text NOT NULL CHECK (length(btrim(name)) > 0),
     created_at timestamptz NOT NULL
 );
+
+-- Literature belongs to a project (see ADR 0018); the column stays nullable until the global library is retired.
+ALTER TABLE literature.literature
+    ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES project.project(id);
+
+CREATE INDEX IF NOT EXISTS literature_project_idx
+    ON literature.literature (project_id);
 """
 
 

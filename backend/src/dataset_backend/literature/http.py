@@ -18,6 +18,7 @@ from dataset_backend.literature.domain import (
     require_metadata,
     require_name,
 )
+from dataset_backend.project.domain import ProjectNotFound
 
 
 class LiteraturePatch(BaseModel):
@@ -93,6 +94,45 @@ def literature_router(service: LiteratureService) -> APIRouter:
     return router
 
 
+def project_literature_router(service: LiteratureService) -> APIRouter:
+    router = APIRouter(prefix="/projects")
+
+    @router.post("/{project_id}/literature", status_code=201)
+    def import_literature(
+        project_id: UUID,
+        name: str = Form(),
+        metadata: str = Form("{}"),
+        original: UploadFile = File(),
+    ) -> dict[str, object]:
+        try:
+            parsed_metadata = json.loads(metadata)
+            filename = original.filename or ""
+            literature = service.ingest(
+                name=name,
+                metadata=parsed_metadata,
+                original_name=filename,
+                body=original.file.read(),
+                project_id=project_id,
+            )
+        except json.JSONDecodeError as error:
+            raise HTTPException(status_code=422, detail="metadata must be json") from error
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except (InvalidName, InvalidMetadata, UnsupportedOriginal) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return _project_json(literature)
+
+    @router.get("/{project_id}/literature")
+    def list_project_literature(project_id: UUID) -> list[dict[str, object]]:
+        try:
+            literature = service.list_in_project(project_id)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return [_project_json(item) for item in literature]
+
+    return router
+
+
 def _change(patch: LiteraturePatch) -> LiteratureChange:
     name: str | None = None
     metadata: dict[str, str] | None = None
@@ -114,3 +154,7 @@ def _json(literature: Literature) -> dict[str, object]:
         "created_at": literature.created_at.isoformat(),
         "updated_at": literature.updated_at.isoformat(),
     }
+
+
+def _project_json(literature: Literature) -> dict[str, object]:
+    return {**_json(literature), "project_id": str(literature.project_id)}

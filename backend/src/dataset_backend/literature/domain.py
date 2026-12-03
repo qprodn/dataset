@@ -35,6 +35,7 @@ class InvalidLiteratureQuery(Exception):
 @dataclass(frozen=True)
 class Literature:
     id: UUID
+    project_id: UUID | None
     name: str
     metadata: dict[str, str]
     original_id: UUID
@@ -67,6 +68,8 @@ class LiteratureRepository(Protocol):
     def get(self, literature_id: UUID) -> Literature | None: ...
 
     def list(self, query: LiteratureQuery) -> list[Literature]: ...
+
+    def list_in_project(self, project_id: UUID) -> list[Literature]: ...
 
     def save(self, literature: Literature) -> None: ...
 

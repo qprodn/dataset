@@ -15,7 +15,12 @@ class ProjectService:
 
     def create(self, name: str) -> Project:
         now = datetime.now(UTC)
-        project = Project(id=uuid7(), name=require_name(name), created_at=now)
+        project = Project(
+            id=uuid7(),
+            name=require_name(name),
+            created_at=now,
+            literature_count=0,
+        )
         self._repository.add(project)
         return project
 

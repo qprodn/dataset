@@ -10,7 +10,7 @@ from dataset_backend.file.config import build_object_store
 from dataset_backend.file.domain import ObjectStore
 from dataset_backend.file.infrastructure import PostgresObjectRepository
 from dataset_backend.literature.application import LiteratureService
-from dataset_backend.literature.http import literature_router
+from dataset_backend.literature.http import literature_router, project_literature_router
 from dataset_backend.literature.infrastructure import PostgresLiteratureRepository
 from dataset_backend.project.application import ProjectService
 from dataset_backend.project.http import project_router
@@ -26,11 +26,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     files = FileService(PostgresObjectRepository(database_url), object_store)
-    literature = LiteratureService(PostgresLiteratureRepository(database_url), files)
     project = ProjectService(PostgresProjectRepository(database_url))
+    literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
     app = FastAPI(title="dataset", lifespan=_lifespan)
     app.state.database_url = database_url
     app.include_router(literature_router(literature))
+    app.include_router(project_literature_router(literature))
     app.include_router(project_router(project))
 
     @app.get("/health")

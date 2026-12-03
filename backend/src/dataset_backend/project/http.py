@@ -44,4 +44,5 @@ def _json(project: Project) -> dict[str, object]:
         "id": str(project.id),
         "name": project.name,
         "created_at": project.created_at.isoformat(),
+        "literature_count": project.literature_count,
     }
