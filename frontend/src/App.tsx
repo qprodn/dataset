@@ -1,8 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { Shell } from "./Shell"
-import { Detail } from "./pages/Detail"
-import { Import } from "./pages/Import"
-import { LiteratureList } from "./pages/LiteratureList"
 import { NewProject } from "./pages/NewProject"
 import { ProjectImport } from "./pages/ProjectImport"
 import { ProjectLiterature } from "./pages/ProjectLiterature"
@@ -16,9 +13,6 @@ export default function App() {
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Projects />} />
-          <Route path="literature" element={<LiteratureList />} />
-          <Route path="literature/import" element={<Import />} />
-          <Route path="literature/:id" element={<Detail />} />
           <Route path="projects/new" element={<NewProject />} />
         </Route>
         <Route path="projects/:projectId" element={<ProjectShell />}>

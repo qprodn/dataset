@@ -28,29 +28,6 @@ export function errorMessage(error: unknown): string {
   return "现在连不上后端"
 }
 
-export async function listLiterature(params?: URLSearchParams): Promise<Literature[]> {
-  const query = params?.toString() ?? ""
-  const path = query === "" ? "/literature" : `/literature?${query}`
-  return readJson(await request(path))
-}
-
-export async function getLiterature(id: string): Promise<Literature> {
-  return readJson(await request(`/literature/${id}`))
-}
-
-export async function ingestLiterature(
-  name: string,
-  metadata: Record<string, string>,
-  original: File,
-): Promise<Literature> {
-  return readJson(
-    await request("/literature", {
-      method: "POST",
-      body: originalForm(name, metadata, original),
-    }),
-  )
-}
-
 export async function listProjectLiterature(
   projectId: string,
   params?: URLSearchParams,
@@ -81,32 +58,26 @@ export async function importLiterature(
   )
 }
 
-export async function updateLiterature(
-  id: string,
-  name: string,
-  metadata: Record<string, string>,
-): Promise<Literature> {
-  return patchLiterature(`/literature/${id}`, name, metadata)
-}
-
-export async function deleteLiterature(id: string): Promise<void> {
-  await removeLiterature(`/literature/${id}`)
-}
-
 export async function updateProjectLiterature(
   projectId: string,
   id: string,
   name: string,
   metadata: Record<string, string>,
 ): Promise<Literature> {
-  return patchLiterature(`/projects/${projectId}/literature/${id}`, name, metadata)
+  return readJson(
+    await request(`/projects/${projectId}/literature/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, metadata }),
+    }),
+  )
 }
 
 export async function deleteProjectLiterature(
   projectId: string,
   id: string,
 ): Promise<void> {
-  await removeLiterature(`/projects/${projectId}/literature/${id}`)
+  await request(`/projects/${projectId}/literature/${id}`, { method: "DELETE" })
 }
 
 export async function listProjects(): Promise<Project[]> {
@@ -146,24 +117,6 @@ async function errorDetail(response: Response): Promise<string> {
     return "后端没有完成这次请求"
   }
   return "后端没有完成这次请求"
-}
-
-async function patchLiterature(
-  path: string,
-  name: string,
-  metadata: Record<string, string>,
-): Promise<Literature> {
-  return readJson(
-    await request(path, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, metadata }),
-    }),
-  )
-}
-
-async function removeLiterature(path: string): Promise<void> {
-  await request(path, { method: "DELETE" })
 }
 
 async function readJson<T>(response: Response): Promise<T> {

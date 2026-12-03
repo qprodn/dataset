@@ -15,7 +15,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/literature": pageOrApi,
       "/projects": pageOrApi,
     },
   },
