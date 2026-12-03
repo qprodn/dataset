@@ -952,3 +952,67 @@ tr.is-current:hover td { background: var(--accent-soft); }
 .chunk:target { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 p + h2 { margin-top: 20px; }
+
+details.chunk-meta { position: relative; }
+
+details.chunk-meta > summary {
+  list-style: none;
+}
+
+details.chunk-meta > summary::-webkit-details-marker { display: none; }
+
+details.chunk-meta > summary::marker { content: ""; }
+
+details.chunk-meta[open] > summary { background: var(--surface-2); }
+
+.chunk-meta-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  min-width: 440px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+}
+
+.chunk-meta-panel .meta-grid + .meta-grid { margin-top: 8px; }
+
+.chunk-search { margin: 16px 0; }
+
+.chunk-search fieldset { padding-bottom: 16px; }
+
+.chunk-search-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  margin-bottom: 16px;
+}
+
+.chunk-search-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.chunk-search-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 24px;
+}
+
+.chunk-search-scope:not(:has(#chunk-scope-picked:checked)) .chunk-search-picks {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.chunk-search-count {
+  margin: 0 0 16px;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
+}

@@ -21,7 +21,7 @@
 <div class="page-head">
   <div>
     <h1>文本块</h1>
-    <p class="lead">按原始文献分组。每块只有一份正文，手改和清洗都整段替换它。属性快照是引用时抄下来的文献标签和 metadata。</p>
+    <p class="lead">按原始文献分组。每块只有一份正文，手改和清洗都整段替换它。每块可以记自己的 metadata，用来在项目里找块。</p>
   </div>
   <a class="btn primary" href="cite.html">引用文献</a>
 </div>
@@ -29,6 +29,35 @@
   <a class="active" href="chunks.html">分块</a>
   <a class="" href="domain.html">领域标签</a>
 </nav>
+<form class="chunk-search" action="chunks-search.html">
+  <fieldset>
+    <legend>文本块检索</legend>
+    <div class="chunk-search-scope">
+      <span class="chunk-search-label">范围</span>
+      <label class="radio"><input type="radio" name="scope" id="chunk-scope-all" checked> 整个项目的文本块</label>
+      <label class="radio"><input type="radio" name="scope" id="chunk-scope-picked"> 只在勾选的文献里</label>
+      <div class="chunk-search-picks">
+        <label class="check"><input type="checkbox" checked> 锅炉运行规程</label>
+      </div>
+    </div>
+    <div class="meta-block">
+      <p>条件（键和值都填，精确匹配；多行要同时满足）</p>
+      <div class="meta-grid">
+        <input type="text" aria-label="键" value="">
+        <input type="text" aria-label="值" value="">
+        <span class="btn add" aria-disabled="true" title="静态页，不增加行">+</span>
+      </div>
+    </div>
+    <label>有这个键（可多个，用逗号隔开；可以不填）
+      <input type="text" value="">
+    </label>
+    <div class="btn-row">
+      <button class="btn primary" type="submit">检索</button>
+      <a class="btn" href="chunks.html">清除</a>
+    </div>
+    <p class="hint">只在文本块自己的 metadata 里找，不看来源文献的 metadata。</p>
+  </fieldset>
+</form>
 <section class="card">
   <div class="group-head">
     <h2>锅炉运行规程</h2>
@@ -37,16 +66,10 @@
       <a class="btn danger" href="confirm-remove.html">移除文献</a>
     </div>
   </div>
-  <p class="hint">按项目的分块长度切开。当前设置是 1500–2000。改设置不会重切已有的块。这篇文献现在的标签是「安全」、年份 2020。下面两块的快照都还是「运行 / 2019」。</p>
+  <p class="hint">按项目的分块长度切开。当前设置是 1500–2000。改设置不会重切已有的块。</p>
 
   <article class="card chunk" id="chunk-1">
     <h3>文本块 · 启动前检查</h3>
-    <div class="callout stale">
-      <strong>属性快照</strong>
-      <div class="chips"><span class="chip">运行</span><span class="chip">年份 2019</span></div>
-      <p>文献详情里现在是「安全 / 2020」。刷新前这块不变。</p>
-      <button class="btn" type="button" title="静态页，快照保持原样">刷新属性快照</button>
-    </div>
     <label>正文
       <textarea id="body-1">启动前检查：水位计畅通，压力表已投入，安全阀铅封完好。按操作票升压。此段为项目内整理后的正文。</textarea>
     </label>
@@ -56,6 +79,27 @@
         <a class="btn" href="generating.html">清洗</a>
       </div>
       <div class="actions">
+        <details class="chunk-meta">
+          <summary class="btn" title="点开看和改这块的 metadata，再点收起">metadata</summary>
+          <div class="chunk-meta-panel">
+            <div class="meta-block">
+              <p>这块自己的 metadata</p>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 1" value="环节">
+                <input type="text" aria-label="值 1" value="启动">
+                <button class="btn" type="button" title="静态页，不会去掉这一行">去掉</button>
+              </div>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 2" value="已校对">
+                <input type="text" aria-label="值 2" value="是">
+                <span class="btn add" aria-disabled="true" title="静态页，不增加行">+</span>
+              </div>
+            </div>
+            <div class="btn-row end">
+              <button class="btn primary" type="button" title="静态页，不会保存">保存</button>
+            </div>
+          </div>
+        </details>
         <a class="btn" href="generating.html">生成问题</a>
         <a class="btn" href="generating.html">生成评测题</a>
       </div>
@@ -65,12 +109,6 @@
 
   <article class="card chunk" id="chunk-2">
     <h3>文本块 · 压力记录</h3>
-    <div class="callout stale">
-      <strong>属性快照</strong>
-      <div class="chips"><span class="chip">运行</span><span class="chip">年份 2019</span></div>
-      <p>文献详情里现在是「安全 / 2020」。刷新前这块不变。</p>
-      <button class="btn" type="button" title="静态页，快照保持原样">刷新属性快照</button>
-    </div>
     <label>正文
       <span class="readonly">运行中每小时记录主汽压力。超限时先核对压力表，再减负荷。</span>
     </label>
@@ -80,6 +118,27 @@
         <a class="btn" href="generating.html">清洗</a>
       </div>
       <div class="actions">
+        <details class="chunk-meta">
+          <summary class="btn" title="点开看和改这块的 metadata，再点收起">metadata</summary>
+          <div class="chunk-meta-panel">
+            <div class="meta-block">
+              <p>这块自己的 metadata</p>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 1" value="环节">
+                <input type="text" aria-label="值 1" value="运行">
+                <button class="btn" type="button" title="静态页，不会去掉这一行">去掉</button>
+              </div>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 2" value="已校对">
+                <input type="text" aria-label="值 2" value="否">
+                <span class="btn add" aria-disabled="true" title="静态页，不增加行">+</span>
+              </div>
+            </div>
+            <div class="btn-row end">
+              <button class="btn primary" type="button" title="静态页，不会保存">保存</button>
+            </div>
+          </div>
+        </details>
         <a class="btn" href="generating.html">生成问题</a>
         <a class="btn" href="generating.html">生成评测题</a>
       </div>

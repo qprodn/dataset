@@ -16,16 +16,16 @@
 <div class="page-head">
   <div>
     <h1>预训练导出</h1>
-    <p class="lead">按文献当前的标签和 metadata 筛选，再按这次的长度切开文献正文。切出来的块不写入任何项目，也不用项目里整理过的正文。这里没有模型，也没有领域标签。</p>
+    <p class="lead">按文献当前的 metadata 筛选，再按这次的长度切开文献正文。切出来的块不写入任何项目，也不用项目里整理过的正文。这里没有模型，也没有领域标签。</p>
   </div>
   <a class="btn" href="literature.html">返回文献库</a>
 </div>
 <div class="grid-2">
   <fieldset>
     <legend>筛选 · 文献当前值</legend>
-    <label class="check"><input type="checkbox" checked> 文献标签包含「安全」</label>
-    <label class="check"><input type="checkbox"> 文献标签包含「检修」</label>
-    <p class="hint">《锅炉运行规程》命中。年份 2020，标签「安全」。</p>
+    <label class="check"><input type="checkbox" checked> 年份 = 2020</label>
+    <label class="check"><input type="checkbox"> 年份 = 2018</label>
+    <p class="hint">《锅炉运行规程》命中，年份 2020。</p>
     <p class="hint miss">《汽轮机检修》未命中。</p>
   </fieldset>
   <div>
@@ -36,7 +36,6 @@
     </fieldset>
     <fieldset>
       <legend>字段清单</legend>
-      <label class="check"><input type="checkbox" checked> 文献标签 → source_tags</label>
       <label class="check"><input type="checkbox" checked> 年份 → metadata</label>
     </fieldset>
   </div>
@@ -46,7 +45,6 @@
   <p class="hint">下面这一段来自《锅炉运行规程》现在的正文，不是项目文本块里那份整理过的正文。</p>
   <pre>{
   "正文": "2020 年安全修订。启动前核对水位、压力表和安全阀。",
-  "source_tags": ["安全"],
   "metadata": { "年份": "2020" }
 }</pre>
 </div>

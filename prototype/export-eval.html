@@ -33,20 +33,20 @@
 </fieldset>
 <fieldset>
   <legend>字段清单</legend>
-  <label class="check"><input type="checkbox" checked> 文献标签 → source_tags</label>
   <label class="check"><input type="checkbox" checked> 年份 → metadata</label>
-  <p class="hint">评测题标签写在 tags。它不是文献标签，也不是 domain_label。</p>
+  <label class="check"><input type="checkbox" checked> 环节 → metadata</label>
+  <label class="check"><input type="checkbox" checked> 已校对 → metadata</label>
+  <p class="hint">评测题标签写在 tags。它不是文献 metadata，也不是 domain_label。</p>
 </fieldset>
 </div>
 <div class="preview">
 <h2>预览</h2>
-<p class="hint">source_tags 和 metadata 来自来源文本块「启动前检查」的快照。</p>
+<p class="hint">metadata 是来源文献《锅炉运行规程》现在的值和来源文本块自己的 metadata 合并的，同名的键用文本块的。</p>
 <pre>{
   "题目": "叙述锅炉启动前必须确认的三项安全条件。",
   "标准答案": "水位正常，压力表投入，安全阀完好。",
   "tags": ["必考"],
-  "source_tags": ["运行"],
-  "metadata": { "年份": "2019" }
+  "metadata": { "年份": "2020", "环节": "启动", "已校对": "是" }
 }</pre>
 </div>
 <div class="btn-row end"><button class="btn primary" type="button">导出</button></div>

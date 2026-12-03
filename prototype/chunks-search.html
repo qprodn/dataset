@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文本块 · 电厂规程问答</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html" title="返回项目列表">电厂规程问答</a>
+  <nav class="tabs" aria-label="项目"><a href="chunks.html" class="active" aria-current="page">文本块</a><a href="questions.html" aria-current="false">问题</a><a href="dataset.html" aria-current="false">数据集</a><a href="preference.html" aria-current="false">偏好样本</a><a href="eval.html" aria-current="false">评测题</a><a href="export-sft.html" aria-current="false">导出</a><a href="settings.html" aria-current="false">设置</a></nav>
+  <div class="model-switch" title="静态原型，不切换模型">
+    <span>本次使用的模型</span>
+    <span class="opt selected">规程模型-A</span>
+    <span class="opt">规程模型-B</span>
+  </div>
+</header>
+<main class="wrap">
+
+<div class="page-head">
+  <div>
+    <h1>文本块</h1>
+    <p class="lead">按原始文献分组。每块只有一份正文，手改和清洗都整段替换它。每块可以记自己的 metadata，用来在项目里找块。</p>
+  </div>
+  <a class="btn primary" href="cite.html">引用文献</a>
+</div>
+<nav class="subtabs" aria-label="文本块">
+  <a class="active" href="chunks.html">分块</a>
+  <a class="" href="domain.html">领域标签</a>
+</nav>
+<form class="chunk-search" action="chunks-search.html">
+  <fieldset>
+    <legend>文本块检索</legend>
+    <div class="chunk-search-scope">
+      <span class="chunk-search-label">范围</span>
+      <label class="radio"><input type="radio" name="scope" id="chunk-scope-all" checked> 整个项目的文本块</label>
+      <label class="radio"><input type="radio" name="scope" id="chunk-scope-picked"> 只在勾选的文献里</label>
+      <div class="chunk-search-picks">
+        <label class="check"><input type="checkbox" checked> 锅炉运行规程</label>
+      </div>
+    </div>
+    <div class="meta-block">
+      <p>条件（键和值都填，精确匹配；多行要同时满足）</p>
+      <div class="meta-grid">
+        <input type="text" aria-label="键" value="环节">
+        <input type="text" aria-label="值" value="启动">
+        <a class="btn" href="chunks-search.html" title="静态页，不会去掉这一行">去掉</a>
+      </div>
+    </div>
+    <label>有这个键（可多个，用逗号隔开；可以不填）
+      <input type="text" value="">
+    </label>
+    <p class="chunk-search-count">命中 1 块。</p>
+    <div class="btn-row">
+      <button class="btn primary" type="submit">检索</button>
+      <a class="btn" href="chunks.html">清除</a>
+    </div>
+  </fieldset>
+</form>
+<section class="card">
+  <div class="group-head">
+    <h2>锅炉运行规程</h2>
+    <div class="actions">
+      <a class="btn" href="confirm-resplit.html">重新切分</a>
+      <a class="btn danger" href="confirm-remove.html">移除文献</a>
+    </div>
+  </div>
+  <p class="hint">命中 1 块。这篇文献还有 1 块没命中，没有显示。</p>
+
+  <article class="card chunk" id="chunk-1">
+    <h3>文本块 · 启动前检查</h3>
+    <label>正文
+      <textarea id="body-1">启动前检查：水位计畅通，压力表已投入，安全阀铅封完好。按操作票升压。此段为项目内整理后的正文。</textarea>
+    </label>
+    <div class="toolbar">
+      <div class="actions">
+        <button class="btn" type="button" title="静态页，正文就在上面">手改</button>
+        <a class="btn" href="generating.html">清洗</a>
+      </div>
+      <div class="actions">
+        <details class="chunk-meta">
+          <summary class="btn" title="点开看和改这块的 metadata，再点收起">metadata</summary>
+          <div class="chunk-meta-panel">
+            <div class="meta-block">
+              <p>这块自己的 metadata</p>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 1" value="环节">
+                <input type="text" aria-label="值 1" value="启动">
+                <button class="btn" type="button" title="静态页，不会去掉这一行">去掉</button>
+              </div>
+              <div class="meta-grid">
+                <input type="text" aria-label="键 2" value="已校对">
+                <input type="text" aria-label="值 2" value="是">
+                <span class="btn add" aria-disabled="true" title="静态页，不增加行">+</span>
+              </div>
+            </div>
+            <div class="btn-row end">
+              <button class="btn primary" type="button" title="静态页，不会保存">保存</button>
+            </div>
+          </div>
+        </details>
+        <a class="btn" href="generating.html">生成问题</a>
+        <a class="btn" href="generating.html">生成评测题</a>
+      </div>
+    </div>
+    <p class="hint">再洗一次会替换当前正文，手改会被吃掉。这块上有领域标签「启停」的问题。</p>
+  </article>
+</section>
+<p class="proto">这是按「环节 = 启动」检索之后的一张静态画面。清除回到全部文本块。</p>
+
+</main>
+</body>
+</html>

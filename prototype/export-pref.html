@@ -38,21 +38,21 @@
 </fieldset>
 <fieldset>
   <legend>字段清单</legend>
-  <label class="check"><input type="checkbox" checked> 文献标签 → source_tags</label>
   <label class="check"><input type="checkbox" checked> 年份 → metadata</label>
-  <p class="hint">清单默认全选快照里的标签和键。领域标签不在这份清单里。</p>
+  <label class="check"><input type="checkbox" checked> 环节 → metadata</label>
+  <label class="check"><input type="checkbox" checked> 已校对 → metadata</label>
+  <p class="hint">清单默认全选文献和文本块当前的键。领域标签不在这份清单里。</p>
 </fieldset>
 </div>
 <div class="preview">
 <h2>预览</h2>
-<p class="hint">属性同样来自来源文本块的快照：运行 / 2019。</p>
+<p class="hint">metadata 同样是文献现在的值和来源文本块自己的 metadata 合并的，同名的键用文本块的。</p>
 <pre>{
   "prompt": "锅炉启动前要检查哪些项目？",
   "chosen": "&lt;think&gt;先看水位和安全附件，再按操作票。&lt;/think&gt;\n启动前确认水位正常、压力表投入、安全阀完好，然后按操作票升压。",
   "rejected": "&lt;think&gt;从升压曲线开始写。&lt;/think&gt;\n直接点火升压，到额定压力后再检查附件。",
   "domain_label": "启停",
-  "source_tags": ["运行"],
-  "metadata": { "年份": "2019" }
+  "metadata": { "年份": "2020", "环节": "启动", "已校对": "是" }
 }</pre>
 </div>
 <div class="btn-row end"><button class="btn primary" type="button">导出</button></div>
