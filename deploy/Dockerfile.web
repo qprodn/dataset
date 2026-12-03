@@ -1,0 +1,16 @@
+# 前端镜像：Node 构建 React 静态文件，Caddy 负责托管并把 /projects 的 API 请求转给 backend。
+# 构建上下文是仓库根目录：docker build -f deploy/Dockerfile.web .
+FROM node:22-alpine AS build
+# 国内服务器可换成 https://registry.npmmirror.com
+ARG NPM_REGISTRY=https://registry.npmjs.org
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm config set registry "${NPM_REGISTRY}" && npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv
+RUN caddy validate --config /etc/caddy/Caddyfile
+EXPOSE 80

@@ -1,0 +1,14 @@
+# Docker 构建上下文（仓库根目录）里不需要的东西
+.git
+.scratch
+prototype
+docs
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/dist
+backend/data
+deploy/.env
+**/.DS_Store
