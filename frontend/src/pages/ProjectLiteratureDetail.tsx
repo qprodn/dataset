@@ -123,7 +123,7 @@ export function ProjectLiteratureDetail() {
           <input type="text" value={name} required onChange={(event) => setName(event.target.value)} />
         </label>
         <MetadataFields rows={rows} onChange={setRows} />
-        {error ? <p className="miss">{error}</p> : null}
+        {error && !confirming ? <p className="miss">{error}</p> : null}
         <div className="btn-row end">
           <button className="btn primary" type="submit" disabled={pending}>
             保存

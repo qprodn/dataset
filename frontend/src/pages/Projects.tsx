@@ -35,6 +35,7 @@ export function Projects() {
         <p className="lead">项目在这里。原始文献、文本块、问题和各种导出都在项目里面。</p>
       </div>
       {error ? <p className="miss">{error}</p> : null}
+      {items === null && error === "" ? <p className="lead">正在读取项目。</p> : null}
       {items !== null && items.length === 0 ? <p className="lead">还没有项目。点「新建项目」建第一个。</p> : null}
       {items?.map((project) => (
         <article className="card project" key={project.id}>

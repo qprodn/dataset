@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useParams } from "react-router-dom"
 import { ApiError, errorMessage, getProject, type Project } from "../api"
+import { MissingPage } from "./MissingPage"
 
 export const PROJECT_TABS = [
   { slug: "literature", label: "文献" },
@@ -78,9 +79,10 @@ export function ProjectShell() {
 export function ProjectTab() {
   const { tab } = useParams()
   const current = PROJECT_TABS.find((entry) => entry.slug === tab)
+  if (!current) return <MissingPage />
   return (
     <div className="page-head">
-      <h1>{current ? current.label : "文献"}</h1>
+      <h1>{current.label}</h1>
       <p className="lead">还没做。</p>
     </div>
   )
