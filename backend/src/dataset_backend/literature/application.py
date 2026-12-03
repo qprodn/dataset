@@ -12,8 +12,8 @@ from dataset_backend.literature.domain import (
     LiteratureRepository,
     UnsupportedOriginal,
     require_metadata,
-    require_name,
 )
+from dataset_backend.names import require_name
 from dataset_backend.project.application import ProjectService
 
 ORIGINAL_MEDIA_TYPES = {

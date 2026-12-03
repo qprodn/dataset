@@ -3,8 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
+from dataset_backend.names import InvalidName
 from dataset_backend.project.application import ProjectService
-from dataset_backend.project.domain import InvalidName, Project, ProjectNotFound
+from dataset_backend.project.domain import Project, ProjectNotFound
 
 
 class ProjectCreate(BaseModel):

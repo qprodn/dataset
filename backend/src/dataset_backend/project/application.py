@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
+from dataset_backend.names import require_name
 from dataset_backend.project.domain import (
     Project,
     ProjectNotFound,
     ProjectRepository,
-    require_name,
 )
 
 

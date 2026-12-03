@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -165,22 +165,6 @@ class PostgresLiteratureRepository:
             created_at=_utc(created_at),
             updated_at=_utc(updated_at),
         )
-
-
-def count_by_project(
-    connection: psycopg.Connection[Any], project_ids: Sequence[UUID]
-) -> dict[UUID, int]:
-    with connection.cursor(row_factory=dict_row) as cursor:
-        rows = cursor.execute(
-            """
-            SELECT project_id, count(*) AS total
-            FROM literature.literature
-            WHERE project_id = ANY(%(project_ids)s)
-            GROUP BY project_id
-            """,
-            {"project_ids": list(project_ids)},
-        ).fetchall()
-    return {row["project_id"]: row["total"] for row in rows}
 
 
 def _owner(literature_id: UUID) -> MetadataOwner:

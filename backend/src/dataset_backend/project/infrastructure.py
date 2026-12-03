@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -6,7 +6,6 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
-from dataset_backend.literature.infrastructure import count_by_project
 from dataset_backend.project.domain import Project
 
 
@@ -36,7 +35,7 @@ class PostgresProjectRepository:
             ).fetchone()
             if row is None:
                 return None
-            counts = count_by_project(connection, [project_id])
+            counts = _literature_counts(connection, [project_id])
         return self._project(row, counts.get(project_id, 0))
 
     def list(self) -> list[Project]:
@@ -48,7 +47,7 @@ class PostgresProjectRepository:
                 ORDER BY created_at DESC, id DESC
                 """
             ).fetchall()
-            counts = count_by_project(connection, [row["id"] for row in rows])
+            counts = _literature_counts(connection, [row["id"] for row in rows])
         return [self._project(row, counts.get(row["id"], 0)) for row in rows]
 
     def _connect(self) -> psycopg.Connection[DictRow]:
@@ -78,6 +77,22 @@ class PostgresProjectRepository:
             created_at=_utc(created_at),
             literature_count=literature_count,
         )
+
+
+def _literature_counts(
+    connection: psycopg.Connection[Any], project_ids: Sequence[UUID]
+) -> dict[UUID, int]:
+    with connection.cursor(row_factory=dict_row) as cursor:
+        rows = cursor.execute(
+            """
+            SELECT project_id, count(*) AS total
+            FROM literature.literature
+            WHERE project_id = ANY(%(project_ids)s)
+            GROUP BY project_id
+            """,
+            {"project_ids": list(project_ids)},
+        ).fetchall()
+    return {row["project_id"]: row["total"] for row in rows}
 
 
 def _utc(value: datetime) -> datetime:

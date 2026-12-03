@@ -9,15 +9,14 @@ from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.domain import (
     InvalidLiteratureQuery,
     InvalidMetadata,
-    InvalidName,
     Literature,
     LiteratureChange,
     LiteratureNotFound,
     UnsupportedOriginal,
     literature_query,
     require_metadata,
-    require_name,
 )
+from dataset_backend.names import InvalidName, require_name
 from dataset_backend.project.domain import ProjectNotFound
 
 

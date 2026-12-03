@@ -11,11 +11,6 @@ class LiteratureNotFound(Exception):
         super().__init__(f"literature {literature_id} was not found")
 
 
-class InvalidName(Exception):
-    def __init__(self) -> None:
-        super().__init__("name is required")
-
-
 class InvalidMetadata(Exception):
     def __init__(self) -> None:
         super().__init__("metadata must be an object of strings")
@@ -93,13 +88,6 @@ def literature_query(
             matches.append(MetadataMatch(key=key, value=value))
     has_keys = tuple(key for key in metadata_has if key.strip() != "")
     return LiteratureQuery(name=cleaned_name, matches=tuple(matches), has_keys=has_keys)
-
-
-def require_name(name: str) -> str:
-    cleaned = name.strip()
-    if cleaned == "":
-        raise InvalidName()
-    return cleaned
 
 
 def require_metadata(value: object) -> dict[str, str]:
