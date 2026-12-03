@@ -61,10 +61,7 @@ export function ProjectShell() {
           {project.name}
         </Link>
         <nav className="tabs" aria-label="项目">
-          <NavLink to={`/projects/${project.id}`} end>
-            文献
-          </NavLink>
-          {PROJECT_TABS.slice(1).map((tab) => (
+          {PROJECT_TABS.map((tab) => (
             <NavLink key={tab.slug} to={`/projects/${project.id}/${tab.slug}`}>
               {tab.label}
             </NavLink>

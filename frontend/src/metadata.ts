@@ -40,3 +40,10 @@ export function acceptedOriginal(filename: string): boolean {
   const lower = filename.toLowerCase()
   return ORIGINAL_EXTENSIONS.some((extension) => lower.endsWith(extension))
 }
+
+export function formatMetadata(metadata: Record<string, string>): string {
+  const text = Object.entries(metadata)
+    .map(([key, value]) => `${key} ${value}`)
+    .join(" · ")
+  return text === "" ? "没有" : text
+}

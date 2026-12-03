@@ -41,19 +41,10 @@ export function Projects() {
           <Link className="stretch" to={`/projects/${project.id}`}>
             <p className="kicker">进入项目</p>
             <h2>{project.name}</h2>
-            <p className="meta-line">创建 {formatTime(project.created_at)}</p>
+            <p className="meta-line">{project.literature_count} 篇原始文献</p>
           </Link>
         </article>
       ))}
     </>
   )
-}
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date)
 }

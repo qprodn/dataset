@@ -1,9 +1,11 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { Shell } from "./Shell"
 import { Detail } from "./pages/Detail"
 import { Import } from "./pages/Import"
 import { LiteratureList } from "./pages/LiteratureList"
 import { NewProject } from "./pages/NewProject"
+import { ProjectImport } from "./pages/ProjectImport"
+import { ProjectLiterature } from "./pages/ProjectLiterature"
 import { ProjectShell, ProjectTab } from "./pages/ProjectShell"
 import { Projects } from "./pages/Projects"
 
@@ -19,7 +21,9 @@ export default function App() {
           <Route path="projects/new" element={<NewProject />} />
         </Route>
         <Route path="projects/:projectId" element={<ProjectShell />}>
-          <Route index element={<ProjectTab />} />
+          <Route index element={<Navigate to="literature" replace />} />
+          <Route path="literature" element={<ProjectLiterature />} />
+          <Route path="literature/import" element={<ProjectImport />} />
           <Route path=":tab" element={<ProjectTab />} />
         </Route>
       </Routes>

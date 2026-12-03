@@ -11,6 +11,7 @@ export type Project = {
   id: string
   name: string
   created_at: string
+  literature_count: number
 }
 
 export class ApiError extends Error {
@@ -42,11 +43,30 @@ export async function ingestLiterature(
   metadata: Record<string, string>,
   original: File,
 ): Promise<Literature> {
-  const body = new FormData()
-  body.set("name", name)
-  body.set("metadata", JSON.stringify(metadata))
-  body.set("original", original)
-  return readJson(await request("/literature", { method: "POST", body }))
+  return readJson(
+    await request("/literature", {
+      method: "POST",
+      body: originalForm(name, metadata, original),
+    }),
+  )
+}
+
+export async function listProjectLiterature(projectId: string): Promise<Literature[]> {
+  return readJson(await request(`/projects/${projectId}/literature`))
+}
+
+export async function importLiterature(
+  projectId: string,
+  name: string,
+  metadata: Record<string, string>,
+  original: File,
+): Promise<Literature> {
+  return readJson(
+    await request(`/projects/${projectId}/literature`, {
+      method: "POST",
+      body: originalForm(name, metadata, original),
+    }),
+  )
 }
 
 export async function updateLiterature(
@@ -108,6 +128,18 @@ async function errorDetail(response: Response): Promise<string> {
 
 async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T
+}
+
+function originalForm(
+  name: string,
+  metadata: Record<string, string>,
+  original: File,
+): FormData {
+  const body = new FormData()
+  body.set("name", name)
+  body.set("metadata", JSON.stringify(metadata))
+  body.set("original", original)
+  return body
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
