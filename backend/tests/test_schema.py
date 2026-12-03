@@ -1,3 +1,5 @@
+from typing import Any
+
 import psycopg
 import pytest
 
@@ -55,15 +57,10 @@ def test_startup_adds_the_owning_project_to_existing_literature(database_url: st
               AND column_name = 'project_id'
             """
         ).fetchone()
-        foreign_keys = connection.execute(
-            """
-            SELECT confrelid::regclass::text FROM pg_constraint
-            WHERE conrelid = 'literature.literature'::regclass AND contype = 'f'
-            """
-        ).fetchall()
+        foreign_keys = _foreign_keys(connection)
 
     assert column == ("NO",)
-    assert [referenced for (referenced,) in foreign_keys] == ["project.project"]
+    assert foreign_keys == []
 
 
 def test_a_new_database_requires_the_owning_project_from_the_start(database_url: str) -> None:
@@ -78,8 +75,27 @@ def test_a_new_database_requires_the_owning_project_from_the_start(database_url:
               AND column_name = 'project_id'
             """
         ).fetchone()
+        foreign_keys = _foreign_keys(connection)
 
     assert column == ("NO",)
+    assert foreign_keys == []
+
+
+def test_startup_drops_the_foreign_key_an_older_version_created(database_url: str) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute("TRUNCATE literature.literature, project.project")
+        connection.execute(
+            """
+            ALTER TABLE literature.literature
+            ADD CONSTRAINT literature_project_id_fkey
+            FOREIGN KEY (project_id) REFERENCES project.project(id)
+            """
+        )
+        assert _foreign_keys(connection) == ["literature_project_id_fkey"]
+
+        apply_schema(database_url)
+
+        assert _foreign_keys(connection) == []
 
 
 def test_startup_fails_while_literature_without_a_project_remains(database_url: str) -> None:
@@ -113,3 +129,13 @@ def test_startup_fails_while_literature_without_a_project_remains(database_url: 
         "库里还有 1 篇没有所属项目的文献，按部署说明清理后再启动。"
     )
     assert nullable == ("NO",)
+
+
+def _foreign_keys(connection: psycopg.Connection[Any]) -> list[str]:
+    rows = connection.execute(
+        """
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'literature.literature'::regclass AND contype = 'f'
+        """
+    ).fetchall()
+    return [name for (name,) in rows]

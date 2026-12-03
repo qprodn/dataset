@@ -27,10 +27,11 @@ CREATE TABLE IF NOT EXISTS project.project (
     created_at timestamptz NOT NULL
 );
 
--- Every piece of literature belongs to a project (see ADR 0018).
+-- Every piece of literature belongs to a project (see ADR 0018). The application
+-- enforces that; the database keeps no foreign keys.
 CREATE TABLE IF NOT EXISTS literature.literature (
     id uuid PRIMARY KEY,
-    project_id uuid NOT NULL REFERENCES project.project(id),
+    project_id uuid NOT NULL,
     name text NOT NULL CHECK (length(btrim(name)) > 0),
     original_id uuid NOT NULL UNIQUE,
     created_at timestamptz NOT NULL,
@@ -55,7 +56,11 @@ CREATE INDEX IF NOT EXISTS entry_search_idx
 -- Databases from before ADR 0018 get the owning project here, still optional;
 -- apply_schema then refuses to start while project-less literature remain.
 ALTER TABLE literature.literature
-    ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES project.project(id);
+    ADD COLUMN IF NOT EXISTS project_id uuid;
+
+-- An earlier version linked literature to its project with a foreign key.
+ALTER TABLE literature.literature
+    DROP CONSTRAINT IF EXISTS literature_project_id_fkey;
 
 CREATE INDEX IF NOT EXISTS literature_project_idx
     ON literature.literature (project_id);
