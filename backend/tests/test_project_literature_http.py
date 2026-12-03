@@ -135,6 +135,30 @@ def test_missing_metadata_is_an_empty_object(client: TestClient) -> None:
     assert response.json()["metadata"] == {}
 
 
+def test_json_bytes_are_not_read_as_metadata(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+
+    response = _import(
+        client,
+        project_id,
+        "记录",
+        "records.jsonl",
+        '{"年份": "1"}\n{"年份": "2"}\n'.encode(),
+        '{"来源": "电厂"}',
+    )
+
+    assert response.status_code == 201
+    assert response.json()["metadata"] == {"来源": "电厂"}
+
+
+def test_metadata_key_may_be_an_empty_string(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+
+    imported = _imported(client, project_id, "规程", "a.txt", b"x", '{"": "电厂"}')
+
+    assert imported["metadata"] == {"": "电厂"}
+
+
 @pytest.mark.parametrize(
     ("metadata", "detail"),
     [

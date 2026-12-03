@@ -1,5 +1,10 @@
 import psycopg
 
+
+class LiteratureWithoutProject(Exception):
+    """The database still holds literature that belongs to no project."""
+
+
 SCHEMA_SQL = """
 CREATE SCHEMA IF NOT EXISTS file;
 CREATE SCHEMA IF NOT EXISTS literature;
@@ -16,8 +21,16 @@ CREATE TABLE IF NOT EXISTS file.stored_object (
     created_at timestamptz NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS project.project (
+    id uuid PRIMARY KEY,
+    name text NOT NULL CHECK (length(btrim(name)) > 0),
+    created_at timestamptz NOT NULL
+);
+
+-- Every piece of literature belongs to a project (see ADR 0018).
 CREATE TABLE IF NOT EXISTS literature.literature (
     id uuid PRIMARY KEY,
+    project_id uuid NOT NULL REFERENCES project.project(id),
     name text NOT NULL CHECK (length(btrim(name)) > 0),
     original_id uuid NOT NULL UNIQUE,
     created_at timestamptz NOT NULL,
@@ -39,13 +52,8 @@ CREATE TABLE IF NOT EXISTS metadata.entry (
 CREATE INDEX IF NOT EXISTS entry_search_idx
     ON metadata.entry (owner_type, key, value);
 
-CREATE TABLE IF NOT EXISTS project.project (
-    id uuid PRIMARY KEY,
-    name text NOT NULL CHECK (length(btrim(name)) > 0),
-    created_at timestamptz NOT NULL
-);
-
--- Literature belongs to a project (see ADR 0018); the column stays nullable until the global library is retired.
+-- Databases from before ADR 0018 get the owning project here, still optional;
+-- apply_schema then refuses to start while project-less literature remain.
 ALTER TABLE literature.literature
     ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES project.project(id);
 
@@ -53,7 +61,20 @@ CREATE INDEX IF NOT EXISTS literature_project_idx
     ON literature.literature (project_id);
 """
 
+REQUIRED_PROJECT_SQL = (
+    "ALTER TABLE literature.literature ALTER COLUMN project_id SET NOT NULL;"
+)
+
 
 def apply_schema(database_url: str) -> None:
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(SCHEMA_SQL)
+        leftover = connection.execute(
+            "SELECT count(*) FROM literature.literature WHERE project_id IS NULL"
+        ).fetchone()
+        remaining = 0 if leftover is None else leftover[0]
+        if remaining:
+            raise LiteratureWithoutProject(
+                f"库里还有 {remaining} 篇没有所属项目的文献，按部署说明清理后再启动。"
+            )
+        connection.execute(REQUIRED_PROJECT_SQL)

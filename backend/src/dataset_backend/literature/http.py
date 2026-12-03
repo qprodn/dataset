@@ -29,72 +29,6 @@ class LiteraturePatch(BaseModel):
 
 
 def literature_router(service: LiteratureService) -> APIRouter:
-    router = APIRouter(prefix="/literature")
-
-    @router.post("", status_code=201)
-    def ingest(
-        name: str = Form(),
-        metadata: str = Form("{}"),
-        original: UploadFile = File(),
-    ) -> dict[str, object]:
-        try:
-            parsed_metadata = json.loads(metadata)
-            filename = original.filename or ""
-            literature = service.ingest(
-                name=name,
-                metadata=parsed_metadata,
-                original_name=filename,
-                body=original.file.read(),
-            )
-        except json.JSONDecodeError as error:
-            raise HTTPException(status_code=422, detail="metadata must be json") from error
-        except (InvalidName, InvalidMetadata, UnsupportedOriginal) as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        return _json(literature)
-
-    @router.get("")
-    def list_literature(
-        name: str | None = None,
-        metadata_key: Annotated[list[str], Query()] = [],
-        metadata_value: Annotated[list[str], Query()] = [],
-        metadata_has: Annotated[list[str], Query()] = [],
-    ) -> list[dict[str, object]]:
-        try:
-            query = literature_query(name, metadata_key, metadata_value, metadata_has)
-        except InvalidLiteratureQuery as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        return [_json(literature) for literature in service.list(query)]
-
-    @router.get("/{literature_id}")
-    def get_literature(literature_id: UUID) -> dict[str, object]:
-        try:
-            literature = service.get(literature_id)
-        except LiteratureNotFound as error:
-            raise HTTPException(status_code=404, detail=str(error)) from error
-        return _json(literature)
-
-    @router.patch("/{literature_id}")
-    def update_literature(literature_id: UUID, patch: LiteraturePatch) -> dict[str, object]:
-        try:
-            change = _change(patch)
-            literature = service.update(literature_id, change)
-        except LiteratureNotFound as error:
-            raise HTTPException(status_code=404, detail=str(error)) from error
-        except (InvalidName, InvalidMetadata) as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        return _json(literature)
-
-    @router.delete("/{literature_id}", status_code=204)
-    def delete_literature(literature_id: UUID) -> None:
-        try:
-            service.delete(literature_id)
-        except LiteratureNotFound as error:
-            raise HTTPException(status_code=404, detail=str(error)) from error
-
-    return router
-
-
-def project_literature_router(service: LiteratureService) -> APIRouter:
     router = APIRouter(prefix="/projects")
 
     @router.post("/{project_id}/literature", status_code=201)
@@ -108,11 +42,11 @@ def project_literature_router(service: LiteratureService) -> APIRouter:
             parsed_metadata = json.loads(metadata)
             filename = original.filename or ""
             literature = service.ingest(
+                project_id=project_id,
                 name=name,
                 metadata=parsed_metadata,
                 original_name=filename,
                 body=original.file.read(),
-                project_id=project_id,
             )
         except json.JSONDecodeError as error:
             raise HTTPException(status_code=422, detail="metadata must be json") from error
@@ -120,10 +54,10 @@ def project_literature_router(service: LiteratureService) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except (InvalidName, InvalidMetadata, UnsupportedOriginal) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        return _project_json(literature)
+        return _json(literature)
 
     @router.get("/{project_id}/literature")
-    def list_project_literature(
+    def list_literature(
         project_id: UUID,
         name: str | None = None,
         metadata_key: Annotated[list[str], Query()] = [],
@@ -132,40 +66,38 @@ def project_literature_router(service: LiteratureService) -> APIRouter:
     ) -> list[dict[str, object]]:
         try:
             query = literature_query(name, metadata_key, metadata_value, metadata_has)
-            literature = service.list_in_project(project_id, query)
+            literature = service.list(project_id, query)
         except InvalidLiteratureQuery as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        return [_project_json(item) for item in literature]
+        return [_json(item) for item in literature]
 
     @router.get("/{project_id}/literature/{literature_id}")
-    def get_project_literature(
-        project_id: UUID, literature_id: UUID
-    ) -> dict[str, object]:
+    def get_literature(project_id: UUID, literature_id: UUID) -> dict[str, object]:
         try:
-            literature = service.get_in_project(project_id, literature_id)
+            literature = service.get(project_id, literature_id)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        return _project_json(literature)
+        return _json(literature)
 
     @router.patch("/{project_id}/literature/{literature_id}")
-    def update_project_literature(
+    def update_literature(
         project_id: UUID, literature_id: UUID, patch: LiteraturePatch
     ) -> dict[str, object]:
         try:
             change = _change(patch)
-            literature = service.update_in_project(project_id, literature_id, change)
+            literature = service.update(project_id, literature_id, change)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except (InvalidName, InvalidMetadata) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        return _project_json(literature)
+        return _json(literature)
 
     @router.delete("/{project_id}/literature/{literature_id}", status_code=204)
-    def delete_project_literature(project_id: UUID, literature_id: UUID) -> None:
+    def delete_literature(project_id: UUID, literature_id: UUID) -> None:
         try:
-            service.delete_in_project(project_id, literature_id)
+            service.delete(project_id, literature_id)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 
@@ -187,13 +119,10 @@ def _change(patch: LiteraturePatch) -> LiteratureChange:
 def _json(literature: Literature) -> dict[str, object]:
     return {
         "id": str(literature.id),
+        "project_id": str(literature.project_id),
         "name": literature.name,
         "metadata": literature.metadata,
         "original_id": str(literature.original_id),
         "created_at": literature.created_at.isoformat(),
         "updated_at": literature.updated_at.isoformat(),
     }
-
-
-def _project_json(literature: Literature) -> dict[str, object]:
-    return {**_json(literature), "project_id": str(literature.project_id)}

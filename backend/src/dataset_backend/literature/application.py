@@ -40,14 +40,13 @@ class LiteratureService:
 
     def ingest(
         self,
+        project_id: UUID,
         name: str,
         metadata: object,
         original_name: str,
         body: bytes,
-        project_id: UUID | None = None,
     ) -> Literature:
-        if project_id is not None:
-            self._projects.get(project_id)
+        self._projects.get(project_id)
         cleaned_name = require_name(name)
         parsed_metadata = require_metadata(metadata)
         media_type = media_type_for(original_name)
@@ -73,37 +72,21 @@ class LiteratureService:
             raise
         return literature
 
-    def list(self, query: LiteratureQuery) -> list[Literature]:
-        return self._repository.list(query)
-
-    def list_in_project(
-        self, project_id: UUID, query: LiteratureQuery
-    ) -> list[Literature]:
+    def list(self, project_id: UUID, query: LiteratureQuery) -> list[Literature]:
         self._projects.get(project_id)
-        return self._repository.list_in_project(project_id, query)
+        return self._repository.list(project_id, query)
 
-    def get(self, literature_id: UUID) -> Literature:
-        return self._require(self._repository.get(literature_id), literature_id)
-
-    def get_in_project(self, project_id: UUID, literature_id: UUID) -> Literature:
+    def get(self, project_id: UUID, literature_id: UUID) -> Literature:
         self._projects.get(project_id)
-        found = self._repository.get_in_project(project_id, literature_id)
-        return self._require(found, literature_id)
-
-    def _require(self, found: Literature | None, literature_id: UUID) -> Literature:
-        if found is None:
+        literature = self._repository.get(project_id, literature_id)
+        if literature is None:
             raise LiteratureNotFound(literature_id)
-        return found
+        return literature
 
-    def update(self, literature_id: UUID, change: LiteratureChange) -> Literature:
-        return self._apply(self.get(literature_id), change)
-
-    def update_in_project(
+    def update(
         self, project_id: UUID, literature_id: UUID, change: LiteratureChange
     ) -> Literature:
-        return self._apply(self.get_in_project(project_id, literature_id), change)
-
-    def _apply(self, current: Literature, change: LiteratureChange) -> Literature:
+        current = self.get(project_id, literature_id)
         name = current.name if change.name is None else require_name(change.name)
         metadata = current.metadata if change.metadata is None else change.metadata
         if name == current.name and metadata == current.metadata:
@@ -112,13 +95,8 @@ class LiteratureService:
         self._repository.save(updated)
         return updated
 
-    def delete(self, literature_id: UUID) -> None:
-        self._remove(self.get(literature_id))
-
-    def delete_in_project(self, project_id: UUID, literature_id: UUID) -> None:
-        self._remove(self.get_in_project(project_id, literature_id))
-
-    def _remove(self, literature: Literature) -> None:
+    def delete(self, project_id: UUID, literature_id: UUID) -> None:
+        literature = self.get(project_id, literature_id)
         self._repository.delete(literature.id)
         self._files.delete(literature.original_id)
 

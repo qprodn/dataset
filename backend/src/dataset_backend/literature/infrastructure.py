@@ -42,22 +42,13 @@ class PostgresLiteratureRepository:
             )
             replace_entries(connection, _owner(literature.id), literature.metadata)
 
-    def get(self, literature_id: UUID) -> Literature | None:
-        return self._fetch(literature_id, None)
-
-    def get_in_project(self, project_id: UUID, literature_id: UUID) -> Literature | None:
-        return self._fetch(literature_id, project_id)
-
-    def _fetch(
-        self, literature_id: UUID, project_id: UUID | None
-    ) -> Literature | None:
+    def get(self, project_id: UUID, literature_id: UUID) -> Literature | None:
         with self._connect() as connection:
             row = connection.execute(
                 """
                 SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
-                WHERE id = %(id)s
-                  AND (%(project_id)s::uuid IS NULL OR project_id = %(project_id)s)
+                WHERE id = %(id)s AND project_id = %(project_id)s
                 """,
                 {"id": literature_id, "project_id": project_id},
             ).fetchone()
@@ -66,23 +57,13 @@ class PostgresLiteratureRepository:
             metadata = load_entries(connection, _owner(literature_id))
         return self._literature(row, metadata)
 
-    def list(self, query: LiteratureQuery) -> list[Literature]:
-        return self._search(query, None)
-
-    def list_in_project(
-        self, project_id: UUID, query: LiteratureQuery
-    ) -> list[Literature]:
-        return self._search(query, project_id)
-
-    def _search(
-        self, query: LiteratureQuery, project_id: UUID | None
-    ) -> list[Literature]:
+    def list(self, project_id: UUID, query: LiteratureQuery) -> list[Literature]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
-                WHERE (%(project_id)s::uuid IS NULL OR project_id = %(project_id)s)
+                WHERE project_id = %(project_id)s
                 AND (
                     %(name_pattern)s::text IS NULL
                     OR name LIKE %(name_pattern)s ESCAPE '\\'
@@ -169,7 +150,7 @@ class PostgresLiteratureRepository:
         updated_at = row["updated_at"]
         if not isinstance(literature_id, UUID) or not isinstance(original_id, UUID):
             raise TypeError("literature ids must be uuids")
-        if project_id is not None and not isinstance(project_id, UUID):
+        if not isinstance(project_id, UUID):
             raise TypeError("literature project ids must be uuids")
         if not isinstance(name, str):
             raise TypeError("literature name must be a string")
