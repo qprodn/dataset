@@ -67,12 +67,23 @@ class PostgresLiteratureRepository:
         return self._literature(row, metadata)
 
     def list(self, query: LiteratureQuery) -> list[Literature]:
+        return self._search(query, None)
+
+    def list_in_project(
+        self, project_id: UUID, query: LiteratureQuery
+    ) -> list[Literature]:
+        return self._search(query, project_id)
+
+    def _search(
+        self, query: LiteratureQuery, project_id: UUID | None
+    ) -> list[Literature]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
-                WHERE (
+                WHERE (%(project_id)s::uuid IS NULL OR project_id = %(project_id)s)
+                AND (
                     %(name_pattern)s::text IS NULL
                     OR name LIKE %(name_pattern)s ESCAPE '\\'
                 )
@@ -101,27 +112,12 @@ class PostgresLiteratureRepository:
                 ORDER BY created_at DESC, id DESC
                 """,
                 {
+                    "project_id": project_id,
                     "name_pattern": _name_pattern(query.name),
                     "match_keys": [match.key for match in query.matches],
                     "match_values": [match.value for match in query.matches],
                     "has_keys": list(query.has_keys),
                 },
-            ).fetchall()
-            entries = load_many_entries(
-                connection, LITERATURE, [row["id"] for row in rows]
-            )
-        return [self._literature(row, entries.get(row["id"], {})) for row in rows]
-
-    def list_in_project(self, project_id: UUID) -> list[Literature]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT id, project_id, name, original_id, created_at, updated_at
-                FROM literature.literature
-                WHERE project_id = %(project_id)s
-                ORDER BY created_at DESC, id DESC
-                """,
-                {"project_id": project_id},
             ).fetchall()
             entries = load_many_entries(
                 connection, LITERATURE, [row["id"] for row in rows]

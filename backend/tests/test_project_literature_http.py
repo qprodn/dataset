@@ -354,10 +354,242 @@ def test_delete_leaves_no_metadata_rows_behind(
     assert remaining == (0,)
 
 
+def test_search_matches_name_substring_and_exact_metadata(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(
+        client, project_id, "给水泵运行规程", "other.pdf", b"pump",
+        '{"年份": "2021", "来源": "电厂"}',
+    )
+    _imported(
+        client, project_id, "给水泵检修", "给水泵运行规程.pdf", b"repair", '{"年份": "2021"}'
+    )
+    _imported(
+        client, project_id, "锅炉运行规程", "boiler.txt", b"boiler",
+        '{"来源": "电厂", "年份": "2020"}',
+    )
+
+    by_name = client.get(_base(project_id), params={"name": "给水泵"})
+    assert by_name.status_code == 200
+    assert [item["name"] for item in by_name.json()] == ["给水泵检修", "给水泵运行规程"]
+
+    by_year = client.get(
+        _base(project_id), params={"metadata_key": "年份", "metadata_value": "2021"}
+    )
+    assert [item["name"] for item in by_year.json()] == ["给水泵检修", "给水泵运行规程"]
+
+    both = client.get(
+        _base(project_id),
+        params={"name": "规程", "metadata_key": "来源", "metadata_value": "电厂"},
+    )
+    assert [item["name"] for item in both.json()] == ["锅炉运行规程", "给水泵运行规程"]
+
+    filename_only = client.get(_base(project_id), params={"name": "other"})
+    assert filename_only.status_code == 200
+    assert filename_only.json() == []
+
+
+def test_search_stays_inside_the_project(client: TestClient) -> None:
+    power_plant = _project(client, "电厂规程问答")
+    grid = _project(client, "电网检修记录")
+    _imported(client, power_plant, "给水泵运行规程", "a.txt", b"a", '{"年份": "2021"}')
+    _imported(client, grid, "给水泵检修规程", "b.txt", b"b", '{"年份": "2021"}')
+
+    found = client.get(
+        _base(power_plant),
+        params={"name": "给水泵", "metadata_key": "年份", "metadata_value": "2021"},
+    )
+    everything = client.get(_base(power_plant))
+
+    assert [item["name"] for item in found.json()] == ["给水泵运行规程"]
+    assert [item["name"] for item in everything.json()] == ["给水泵运行规程"]
+
+
+def test_searching_a_missing_project_is_not_found(client: TestClient) -> None:
+    missing = "00000000-0000-7000-8000-000000000001"
+
+    response = client.get(f"/projects/{missing}/literature", params={"name": "规程"})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"project {missing} was not found"
+
+
+def test_search_requires_every_metadata_condition(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "甲", "a.txt", b"a", '{"年份": "2021", "来源": "电厂"}')
+    _imported(client, project_id, "乙", "b.txt", b"b", '{"年份": "2021", "来源": "电网"}')
+    _imported(client, project_id, "丙", "c.txt", b"c", '{"年份": "2020", "来源": "电厂"}')
+
+    found = client.get(
+        _base(project_id),
+        params=[
+            ("metadata_key", "年份"),
+            ("metadata_value", "2021"),
+            ("metadata_key", "来源"),
+            ("metadata_value", "电厂"),
+        ],
+    )
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["甲"]
+
+
+def test_name_query_strips_ends_and_keeps_inner_space(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+    _imported(client, project_id, "给水 泵", "b.txt", b"b")
+
+    stripped = client.get(_base(project_id), params={"name": "  给水泵  "})
+    assert [item["name"] for item in stripped.json()] == ["给水泵运行规程"]
+
+    inner = client.get(_base(project_id), params={"name": "给水 泵"})
+    assert [item["name"] for item in inner.json()] == ["给水 泵"]
+
+    blank = client.get(_base(project_id), params={"name": "   "})
+    assert [item["name"] for item in blank.json()] == ["给水 泵", "给水泵运行规程"]
+
+
+def test_name_query_treats_like_wildcards_as_literal(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "100%负荷", "a.txt", b"a")
+    _imported(client, project_id, "100负荷", "b.txt", b"b")
+    _imported(client, project_id, "运_规程", "c.txt", b"c")
+    _imported(client, project_id, r"路径\规程", "d.txt", b"d")
+
+    percent = client.get(_base(project_id), params={"name": "%"})
+    assert [item["name"] for item in percent.json()] == ["100%负荷"]
+
+    underscore = client.get(_base(project_id), params={"name": "_"})
+    assert [item["name"] for item in underscore.json()] == ["运_规程"]
+
+    slash = client.get(_base(project_id), params={"name": "\\"})
+    assert [item["name"] for item in slash.json()] == ["路径\\规程"]
+
+
+def test_metadata_match_keeps_surrounding_space(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "甲", "a.txt", b"a", '{"年份": "2021 "}')
+    _imported(client, project_id, "乙", "b.txt", b"b", '{"年份": "2021"}')
+
+    exact = client.get(
+        _base(project_id), params={"metadata_key": "年份", "metadata_value": "2021"}
+    )
+    assert [item["name"] for item in exact.json()] == ["乙"]
+
+    spaced = client.get(
+        _base(project_id),
+        params={"metadata_key": "年份", "metadata_value": "2021 "},
+    )
+    assert [item["name"] for item in spaced.json()] == ["甲"]
+
+    spaced_key = client.get(
+        _base(project_id),
+        params={"metadata_key": "年份 ", "metadata_value": "2021"},
+    )
+    assert spaced_key.json() == []
+
+
+def test_search_matches_literature_that_has_a_metadata_key(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "甲", "a.txt", b"a", '{"密级": "内部", "年份": "2021"}')
+    _imported(client, project_id, "乙", "b.txt", b"b", '{"年份": "2021"}')
+
+    found = client.get(_base(project_id), params={"metadata_has": "密级"})
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["甲"]
+
+
+def test_search_combines_name_and_every_metadata_condition(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(
+        client, project_id, "给水泵运行规程", "a.txt", b"a",
+        '{"年份": "2021", "来源": "电厂", "密级": "内部"}',
+    )
+    _imported(
+        client, project_id, "给水泵检修", "b.txt", b"b",
+        '{"年份": "2021", "来源": "电网", "密级": "内部"}',
+    )
+    _imported(
+        client, project_id, "锅炉运行规程", "c.txt", b"c",
+        '{"年份": "2021", "来源": "电厂", "密级": "内部"}',
+    )
+    _imported(
+        client, project_id, "给水泵说明书", "d.txt", b"d", '{"年份": "2021", "来源": "电厂"}'
+    )
+
+    found = client.get(
+        _base(project_id),
+        params=[
+            ("name", "给水泵"),
+            ("metadata_key", "年份"),
+            ("metadata_value", "2021"),
+            ("metadata_key", "来源"),
+            ("metadata_value", "电厂"),
+            ("metadata_has", "密级"),
+        ],
+    )
+
+    assert found.status_code == 200
+    assert [item["name"] for item in found.json()] == ["给水泵运行规程"]
+
+
+def test_unequal_metadata_key_and_value_counts_are_rejected(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+
+    response = client.get(
+        _base(project_id),
+        params=[("metadata_key", "年份"), ("metadata_key", "来源"), ("metadata_value", "2021")],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "metadata key and value must both be set"
+
+
+def test_blank_metadata_query_lists_everything(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+    listed = client.get(
+        _base(project_id), params={"metadata_key": "  ", "metadata_value": " "}
+    )
+    assert listed.status_code == 200
+    assert [item["name"] for item in listed.json()] == ["给水泵运行规程"]
+
+
+def test_half_metadata_query_is_rejected(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+
+    only_key = client.get(_base(project_id), params={"metadata_key": "年份"})
+    only_value = client.get(_base(project_id), params={"metadata_value": "2021"})
+    blank_value = client.get(
+        _base(project_id), params={"metadata_key": "年份", "metadata_value": "   "}
+    )
+    empty_key = client.get(
+        _base(project_id), params={"metadata_key": "", "metadata_value": "电厂"}
+    )
+
+    for response in (only_key, only_value, blank_value, empty_key):
+        assert response.status_code == 422
+        assert response.json()["detail"] == "metadata key and value must both be set"
+
+
+def test_search_with_no_match_is_an_empty_list(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+    found = client.get(_base(project_id), params={"name": "锅炉"})
+    assert found.status_code == 200
+    assert found.json() == []
+
+
 def _project(client: TestClient, name: str) -> str:
     created = client.post("/projects", json={"name": name})
     assert created.status_code == 201
     return created.json()["id"]
+
+
+def _base(project_id: str) -> str:
+    return f"/projects/{project_id}/literature"
 
 
 def _imported(

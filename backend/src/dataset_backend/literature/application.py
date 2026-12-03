@@ -76,9 +76,11 @@ class LiteratureService:
     def list(self, query: LiteratureQuery) -> list[Literature]:
         return self._repository.list(query)
 
-    def list_in_project(self, project_id: UUID) -> list[Literature]:
+    def list_in_project(
+        self, project_id: UUID, query: LiteratureQuery
+    ) -> list[Literature]:
         self._projects.get(project_id)
-        return self._repository.list_in_project(project_id)
+        return self._repository.list_in_project(project_id, query)
 
     def get(self, literature_id: UUID) -> Literature:
         return self._require(self._repository.get(literature_id), literature_id)

@@ -123,9 +123,18 @@ def project_literature_router(service: LiteratureService) -> APIRouter:
         return _project_json(literature)
 
     @router.get("/{project_id}/literature")
-    def list_project_literature(project_id: UUID) -> list[dict[str, object]]:
+    def list_project_literature(
+        project_id: UUID,
+        name: str | None = None,
+        metadata_key: Annotated[list[str], Query()] = [],
+        metadata_value: Annotated[list[str], Query()] = [],
+        metadata_has: Annotated[list[str], Query()] = [],
+    ) -> list[dict[str, object]]:
         try:
-            literature = service.list_in_project(project_id)
+            query = literature_query(name, metadata_key, metadata_value, metadata_has)
+            literature = service.list_in_project(project_id, query)
+        except InvalidLiteratureQuery as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return [_project_json(item) for item in literature]
