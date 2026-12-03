@@ -6,6 +6,7 @@ import { LiteratureList } from "./pages/LiteratureList"
 import { NewProject } from "./pages/NewProject"
 import { ProjectImport } from "./pages/ProjectImport"
 import { ProjectLiterature } from "./pages/ProjectLiterature"
+import { ProjectLiteratureDetail } from "./pages/ProjectLiteratureDetail"
 import { ProjectShell, ProjectTab } from "./pages/ProjectShell"
 import { Projects } from "./pages/Projects"
 
@@ -24,6 +25,7 @@ export default function App() {
           <Route index element={<Navigate to="literature" replace />} />
           <Route path="literature" element={<ProjectLiterature />} />
           <Route path="literature/import" element={<ProjectImport />} />
+          <Route path="literature/:literatureId" element={<ProjectLiteratureDetail />} />
           <Route path=":tab" element={<ProjectTab />} />
         </Route>
       </Routes>

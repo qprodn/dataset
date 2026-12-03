@@ -51,8 +51,20 @@ export async function ingestLiterature(
   )
 }
 
-export async function listProjectLiterature(projectId: string): Promise<Literature[]> {
-  return readJson(await request(`/projects/${projectId}/literature`))
+export async function listProjectLiterature(
+  projectId: string,
+  params?: URLSearchParams,
+): Promise<Literature[]> {
+  const query = params?.toString() ?? ""
+  const suffix = query === "" ? "" : `?${query}`
+  return readJson(await request(`/projects/${projectId}/literature${suffix}`))
+}
+
+export async function getProjectLiterature(
+  projectId: string,
+  id: string,
+): Promise<Literature> {
+  return readJson(await request(`/projects/${projectId}/literature/${id}`))
 }
 
 export async function importLiterature(
@@ -74,17 +86,27 @@ export async function updateLiterature(
   name: string,
   metadata: Record<string, string>,
 ): Promise<Literature> {
-  return readJson(
-    await request(`/literature/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, metadata }),
-    }),
-  )
+  return patchLiterature(`/literature/${id}`, name, metadata)
 }
 
 export async function deleteLiterature(id: string): Promise<void> {
-  await request(`/literature/${id}`, { method: "DELETE" })
+  await removeLiterature(`/literature/${id}`)
+}
+
+export async function updateProjectLiterature(
+  projectId: string,
+  id: string,
+  name: string,
+  metadata: Record<string, string>,
+): Promise<Literature> {
+  return patchLiterature(`/projects/${projectId}/literature/${id}`, name, metadata)
+}
+
+export async function deleteProjectLiterature(
+  projectId: string,
+  id: string,
+): Promise<void> {
+  await removeLiterature(`/projects/${projectId}/literature/${id}`)
 }
 
 export async function listProjects(): Promise<Project[]> {
@@ -124,6 +146,24 @@ async function errorDetail(response: Response): Promise<string> {
     return "后端没有完成这次请求"
   }
   return "后端没有完成这次请求"
+}
+
+async function patchLiterature(
+  path: string,
+  name: string,
+  metadata: Record<string, string>,
+): Promise<Literature> {
+  return readJson(
+    await request(path, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, metadata }),
+    }),
+  )
+}
+
+async function removeLiterature(path: string): Promise<void> {
+  await request(path, { method: "DELETE" })
 }
 
 async function readJson<T>(response: Response): Promise<T> {
