@@ -3,51 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>文献库 · 入库之后</title>
+  <title>文献 · 导入之后 · 电厂规程问答</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="index.html">数据集制作</a>
-  <nav class="tabs" aria-label="全局"><a href="index.html" aria-current="false">项目</a><a href="literature.html" class="active" aria-current="page">文献库</a></nav>
+  <a class="brand" href="index.html" title="返回项目列表">电厂规程问答</a>
+  <nav class="tabs" aria-label="项目"><a href="literature.html" class="active" aria-current="page">文献</a><a href="chunks.html" aria-current="false">文本块</a><a href="questions.html" aria-current="false">问题</a><a href="dataset.html" aria-current="false">数据集</a><a href="preference.html" aria-current="false">偏好样本</a><a href="eval.html" aria-current="false">评测题</a><a href="export-sft.html" aria-current="false">导出</a><a href="settings.html" aria-current="false">设置</a></nav>
+  <div class="model-switch" title="静态原型，不切换模型">
+    <span>本次使用的模型</span>
+    <span class="opt selected">规程模型-A</span>
+    <span class="opt">规程模型-B</span>
+  </div>
 </header>
 <main class="wrap">
 
 <div class="page-head">
   <div>
-    <h1>文献库</h1>
-    <p class="lead">全库一份。这里保存文献正文和文献 metadata。项目引用时才切出自己的文本块。</p>
+    <h1>文献</h1>
+    <p class="lead">这个项目自己的原始文献。导入不切出文本块；要文本块，在这里按文献切分。</p>
   </div>
-  <div class="actions">
-    <a class="btn" href="pretrain.html">预训练导出</a>
-    <a class="btn primary" href="literature-import.html">入库</a>
-  </div>
+  <a class="btn primary" href="literature-import.html">导入</a>
 </div>
 <div class="table-card">
 <table>
   <thead>
-    <tr><th scope="col">文献</th><th scope="col">文献 metadata</th><th scope="col">被项目引用</th></tr>
+    <tr><th scope="col">文献</th><th scope="col">文献 metadata</th><th scope="col">文本块</th><th scope="col">操作</th></tr>
   </thead>
   <tbody>
     <tr>
       <td><a href="literature-boiler.html">锅炉运行规程</a></td>
       <td>年份 2020</td>
-      <td>电厂规程问答</td>
+      <td>2 块</td>
+      <td><div class="actions"><a class="btn" href="confirm-resplit.html">重新切分</a><a class="btn danger" href="confirm-delete-literature.html">删除</a></div></td>
     </tr>
     <tr>
       <td><a href="literature-turbine.html">汽轮机检修</a></td>
       <td>年份 2018</td>
-      <td class="quiet">尚未引用</td>
+      <td class="quiet">未切分</td>
+      <td><div class="actions"><a class="btn primary" href="generating.html">切分</a><a class="btn danger" href="confirm-delete-literature.html">删除</a></div></td>
     </tr>
     <tr class="is-current">
       <td><a href="literature-pump.html">给水泵运行规程</a></td>
       <td>年份 2021 · 来源 电厂</td>
-      <td class="quiet">尚未引用</td>
+      <td class="quiet">未切分</td>
+      <td><div class="actions"><a class="btn primary" href="generating.html">切分</a><a class="btn danger" href="confirm-delete-literature.html">删除</a></div></td>
     </tr>
   </tbody>
 </table>
 </div>
-<p class="proto">这张列表是入库之后的静态画面。原来的文献库仍是两篇。</p>
+<p class="proto">这张列表是导入之后的静态画面。原来的文献页仍是两篇。</p>
 
 </main>
 </body>
