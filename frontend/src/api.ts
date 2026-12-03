@@ -7,7 +7,13 @@ export type Literature = {
   updated_at: string
 }
 
-export class LiteratureError extends Error {
+export type Project = {
+  id: string
+  name: string
+  created_at: string
+}
+
+export class ApiError extends Error {
   readonly status: number
 
   constructor(message: string, status: number) {
@@ -17,8 +23,8 @@ export class LiteratureError extends Error {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof LiteratureError) return error.message
-  return "现在连不上文献库"
+  if (error instanceof ApiError) return error.message
+  return "现在连不上后端"
 }
 
 export async function listLiterature(params?: URLSearchParams): Promise<Literature[]> {
@@ -61,15 +67,33 @@ export async function deleteLiterature(id: string): Promise<void> {
   await request(`/literature/${id}`, { method: "DELETE" })
 }
 
+export async function listProjects(): Promise<Project[]> {
+  return readJson(await request("/projects"))
+}
+
+export async function createProject(name: string): Promise<Project> {
+  return readJson(
+    await request("/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  )
+}
+
+export async function getProject(id: string): Promise<Project> {
+  return readJson(await request(`/projects/${id}`))
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(path, init)
   } catch {
-    throw new LiteratureError("现在连不上文献库", 0)
+    throw new ApiError("现在连不上后端", 0)
   }
   if (response.ok) return response
-  throw new LiteratureError(await errorDetail(response), response.status)
+  throw new ApiError(await errorDetail(response), response.status)
 }
 
 async function errorDetail(response: Response): Promise<string> {
@@ -77,9 +101,9 @@ async function errorDetail(response: Response): Promise<string> {
     const body: unknown = await response.json()
     if (isRecord(body) && typeof body.detail === "string") return body.detail
   } catch {
-    return "文献库没有完成这次请求"
+    return "后端没有完成这次请求"
   }
-  return "文献库没有完成这次请求"
+  return "后端没有完成这次请求"
 }
 
 async function readJson<T>(response: Response): Promise<T> {

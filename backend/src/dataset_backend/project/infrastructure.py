@@ -1,0 +1,76 @@
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import DictRow, dict_row
+
+from dataset_backend.project.domain import Project
+
+
+class PostgresProjectRepository:
+    def __init__(self, database_url: str) -> None:
+        self._database_url = database_url
+
+    def add(self, project: Project) -> None:
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                """
+                INSERT INTO project.project (id, name, created_at)
+                VALUES (%(id)s, %(name)s, %(created_at)s)
+                """,
+                self._params(project),
+            )
+
+    def get(self, project_id: UUID) -> Project | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT id, name, created_at
+                FROM project.project
+                WHERE id = %(id)s
+                """,
+                {"id": project_id},
+            ).fetchone()
+        if row is None:
+            return None
+        return self._project(row)
+
+    def list(self) -> list[Project]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT id, name, created_at
+                FROM project.project
+                ORDER BY created_at DESC, id DESC
+                """
+            ).fetchall()
+        return [self._project(row) for row in rows]
+
+    def _connect(self) -> psycopg.Connection[DictRow]:
+        return psycopg.Connection[DictRow].connect(
+            self._database_url,
+            row_factory=dict_row,
+        )
+
+    def _params(self, project: Project) -> dict[str, object]:
+        return {"id": project.id, "name": project.name, "created_at": project.created_at}
+
+    def _project(self, row: Mapping[str, Any]) -> Project:
+        project_id = row["id"]
+        name = row["name"]
+        created_at = row["created_at"]
+        if not isinstance(project_id, UUID):
+            raise TypeError("project ids must be uuids")
+        if not isinstance(name, str):
+            raise TypeError("project name must be a string")
+        if not isinstance(created_at, datetime):
+            raise TypeError("project timestamps must be datetimes")
+        return Project(id=project_id, name=name, created_at=_utc(created_at))
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)

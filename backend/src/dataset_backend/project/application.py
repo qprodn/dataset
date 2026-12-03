@@ -1,0 +1,29 @@
+from datetime import UTC, datetime
+from uuid import UUID, uuid7
+
+from dataset_backend.project.domain import (
+    Project,
+    ProjectNotFound,
+    ProjectRepository,
+    require_name,
+)
+
+
+class ProjectService:
+    def __init__(self, repository: ProjectRepository) -> None:
+        self._repository = repository
+
+    def create(self, name: str) -> Project:
+        now = datetime.now(UTC)
+        project = Project(id=uuid7(), name=require_name(name), created_at=now)
+        self._repository.add(project)
+        return project
+
+    def list(self) -> list[Project]:
+        return self._repository.list()
+
+    def get(self, project_id: UUID) -> Project:
+        project = self._repository.get(project_id)
+        if project is None:
+            raise ProjectNotFound(project_id)
+        return project

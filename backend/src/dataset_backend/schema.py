@@ -4,6 +4,7 @@ SCHEMA_SQL = """
 CREATE SCHEMA IF NOT EXISTS file;
 CREATE SCHEMA IF NOT EXISTS literature;
 CREATE SCHEMA IF NOT EXISTS metadata;
+CREATE SCHEMA IF NOT EXISTS project;
 
 CREATE TABLE IF NOT EXISTS file.stored_object (
     id uuid PRIMARY KEY,
@@ -37,6 +38,12 @@ CREATE TABLE IF NOT EXISTS metadata.entry (
 
 CREATE INDEX IF NOT EXISTS entry_search_idx
     ON metadata.entry (owner_type, key, value);
+
+CREATE TABLE IF NOT EXISTS project.project (
+    id uuid PRIMARY KEY,
+    name text NOT NULL CHECK (length(btrim(name)) > 0),
+    created_at timestamptz NOT NULL
+);
 """
 
 

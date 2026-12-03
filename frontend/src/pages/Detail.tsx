@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
+  ApiError,
   deleteLiterature,
   errorMessage,
   getLiterature,
-  LiteratureError,
   updateLiterature,
   type Literature,
 } from "../api"
@@ -36,7 +36,7 @@ export function Detail() {
       })
       .catch((caught: unknown) => {
         if (cancelled) return
-        if (caught instanceof LiteratureError && caught.status === 404) {
+        if (caught instanceof ApiError && caught.status === 404) {
           setMissing(true)
           return
         }
