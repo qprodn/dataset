@@ -81,13 +81,27 @@ class LiteratureService:
         return self._repository.list_in_project(project_id)
 
     def get(self, literature_id: UUID) -> Literature:
-        literature = self._repository.get(literature_id)
-        if literature is None:
+        return self._require(self._repository.get(literature_id), literature_id)
+
+    def get_in_project(self, project_id: UUID, literature_id: UUID) -> Literature:
+        self._projects.get(project_id)
+        found = self._repository.get_in_project(project_id, literature_id)
+        return self._require(found, literature_id)
+
+    def _require(self, found: Literature | None, literature_id: UUID) -> Literature:
+        if found is None:
             raise LiteratureNotFound(literature_id)
-        return literature
+        return found
 
     def update(self, literature_id: UUID, change: LiteratureChange) -> Literature:
-        current = self.get(literature_id)
+        return self._apply(self.get(literature_id), change)
+
+    def update_in_project(
+        self, project_id: UUID, literature_id: UUID, change: LiteratureChange
+    ) -> Literature:
+        return self._apply(self.get_in_project(project_id, literature_id), change)
+
+    def _apply(self, current: Literature, change: LiteratureChange) -> Literature:
         name = current.name if change.name is None else require_name(change.name)
         metadata = current.metadata if change.metadata is None else change.metadata
         if name == current.name and metadata == current.metadata:
@@ -97,8 +111,13 @@ class LiteratureService:
         return updated
 
     def delete(self, literature_id: UUID) -> None:
-        literature = self.get(literature_id)
-        self._repository.delete(literature_id)
+        self._remove(self.get(literature_id))
+
+    def delete_in_project(self, project_id: UUID, literature_id: UUID) -> None:
+        self._remove(self.get_in_project(project_id, literature_id))
+
+    def _remove(self, literature: Literature) -> None:
+        self._repository.delete(literature.id)
         self._files.delete(literature.original_id)
 
 

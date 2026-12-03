@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dataset_backend.file.application import FileService
+from dataset_backend.file.domain import ObjectNotFound
 
 
 def test_import_makes_the_literature_listed_in_the_project(client: TestClient) -> None:
@@ -211,6 +212,148 @@ def test_project_detail_counts_its_literature(client: TestClient) -> None:
     assert detail.json()["literature_count"] == 1
 
 
+def test_detail_returns_the_literature_of_the_project(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "a.txt", b"pump text")
+
+    detail = client.get(f"/projects/{project_id}/literature/{imported['id']}")
+
+    assert detail.status_code == 200
+    assert detail.json() == imported
+
+
+def test_another_projects_literature_does_not_exist_in_this_project(
+    client: TestClient,
+) -> None:
+    power_plant = _project(client, "电厂规程问答")
+    grid = _project(client, "电网检修记录")
+    grid_literature = _imported(client, grid, "线路巡视记录", "b.txt", b"b")
+
+    base = f"/projects/{power_plant}/literature/{grid_literature['id']}"
+    assert client.get(base).status_code == 404
+    assert client.patch(base, json={"name": "新名称"}).status_code == 404
+    assert client.delete(base).status_code == 404
+
+    unchanged = client.get(f"/projects/{grid}/literature/{grid_literature['id']}")
+    assert unchanged.json()["name"] == "线路巡视记录"
+
+
+def test_missing_literature_in_a_project_is_not_found(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    missing = "00000000-0000-7000-8000-000000000001"
+
+    base = f"/projects/{project_id}/literature/{missing}"
+    assert client.get(base).status_code == 404
+    assert client.patch(base, json={"name": "规程"}).status_code == 404
+    assert client.delete(base).status_code == 404
+
+
+def test_literature_routes_of_a_missing_project_are_not_found(client: TestClient) -> None:
+    missing = "00000000-0000-7000-8000-000000000001"
+
+    base = f"/projects/{missing}/literature/{missing}"
+    assert client.get(base).status_code == 404
+    assert client.patch(base, json={"name": "规程"}).status_code == 404
+    assert client.delete(base).status_code == 404
+    assert client.get(base).json()["detail"] == f"project {missing} was not found"
+
+
+def test_patch_replaces_name_and_metadata(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    created = _imported(client, project_id, "给水泵运行规程", "a.txt", b"x")
+
+    patched = client.patch(
+        f"/projects/{project_id}/literature/{created['id']}",
+        json={"name": "  新名称  ", "metadata": {"密级": "内部"}},
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["name"] == "新名称"
+    assert patched.json()["metadata"] == {"密级": "内部"}
+    assert patched.json()["original_id"] == created["original_id"]
+    assert patched.json()["project_id"] == project_id
+    detail = client.get(f"/projects/{project_id}/literature/{created['id']}")
+    assert detail.json()["name"] == "新名称"
+    assert detail.json()["metadata"] == {"密级": "内部"}
+
+
+def test_patch_name_keeps_metadata(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    created = _imported(
+        client, project_id, "给水泵运行规程", "a.txt", b"x", '{"年份": "2021"}'
+    )
+
+    patched = client.patch(
+        f"/projects/{project_id}/literature/{created['id']}", json={"name": "新名称"}
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["name"] == "新名称"
+    assert patched.json()["metadata"] == {"年份": "2021"}
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"name": "   "}, {"metadata": {"年份": 2021}}, {"metadata": ["年份"]}, {"other": "x"}],
+)
+def test_patch_keeps_the_literature_when_the_change_is_invalid(
+    client: TestClient, patch: dict[str, object]
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    created = _imported(
+        client, project_id, "给水泵运行规程", "a.txt", b"x", '{"年份": "2021"}'
+    )
+
+    response = client.patch(
+        f"/projects/{project_id}/literature/{created['id']}", json=patch
+    )
+
+    assert response.status_code == 422
+    detail = client.get(f"/projects/{project_id}/literature/{created['id']}")
+    assert detail.json()["name"] == "给水泵运行规程"
+    assert detail.json()["metadata"] == {"年份": "2021"}
+
+
+def test_delete_removes_the_literature_and_its_original(
+    client: TestClient, file_service: FileService
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "a.txt", b"pump text")
+    original_id = UUID(str(imported["original_id"]))
+    assert file_service.read(original_id) == b"pump text"
+
+    deleted = client.delete(f"/projects/{project_id}/literature/{imported['id']}")
+
+    assert deleted.status_code == 204
+    assert client.get(f"/projects/{project_id}/literature/{imported['id']}").status_code == 404
+    assert client.get(f"/projects/{project_id}/literature").json() == []
+    with pytest.raises(ObjectNotFound):
+        file_service.read(original_id)
+
+
+def test_delete_leaves_no_metadata_rows_behind(
+    client: TestClient, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(
+        client, project_id, "规程", "a.txt", b"x", '{"年份": "2021"}'
+    )
+    literature_id = UUID(str(imported["id"]))
+
+    deleted = client.delete(f"/projects/{project_id}/literature/{imported['id']}")
+
+    assert deleted.status_code == 204
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        remaining = connection.execute(
+            """
+            SELECT count(*) FROM metadata.entry
+            WHERE owner_type = 'literature' AND owner_id = %(id)s
+            """,
+            {"id": literature_id},
+        ).fetchone()
+    assert remaining == (0,)
+
+
 def _project(client: TestClient, name: str) -> str:
     created = client.post("/projects", json={"name": name})
     assert created.status_code == 201
@@ -218,9 +361,14 @@ def _project(client: TestClient, name: str) -> str:
 
 
 def _imported(
-    client: TestClient, project_id: str, name: str, filename: str, body: bytes
+    client: TestClient,
+    project_id: str,
+    name: str,
+    filename: str,
+    body: bytes,
+    metadata: str = "{}",
 ) -> dict[str, object]:
-    response = _import(client, project_id, name, filename, body)
+    response = _import(client, project_id, name, filename, body, metadata)
     assert response.status_code == 201
     return response.json()
 

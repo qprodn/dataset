@@ -43,14 +43,23 @@ class PostgresLiteratureRepository:
             replace_entries(connection, _owner(literature.id), literature.metadata)
 
     def get(self, literature_id: UUID) -> Literature | None:
+        return self._fetch(literature_id, None)
+
+    def get_in_project(self, project_id: UUID, literature_id: UUID) -> Literature | None:
+        return self._fetch(literature_id, project_id)
+
+    def _fetch(
+        self, literature_id: UUID, project_id: UUID | None
+    ) -> Literature | None:
         with self._connect() as connection:
             row = connection.execute(
                 """
                 SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
                 WHERE id = %(id)s
+                  AND (%(project_id)s::uuid IS NULL OR project_id = %(project_id)s)
                 """,
-                {"id": literature_id},
+                {"id": literature_id, "project_id": project_id},
             ).fetchone()
             if row is None:
                 return None

@@ -130,6 +130,36 @@ def project_literature_router(service: LiteratureService) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return [_project_json(item) for item in literature]
 
+    @router.get("/{project_id}/literature/{literature_id}")
+    def get_project_literature(
+        project_id: UUID, literature_id: UUID
+    ) -> dict[str, object]:
+        try:
+            literature = service.get_in_project(project_id, literature_id)
+        except (ProjectNotFound, LiteratureNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return _project_json(literature)
+
+    @router.patch("/{project_id}/literature/{literature_id}")
+    def update_project_literature(
+        project_id: UUID, literature_id: UUID, patch: LiteraturePatch
+    ) -> dict[str, object]:
+        try:
+            change = _change(patch)
+            literature = service.update_in_project(project_id, literature_id, change)
+        except (ProjectNotFound, LiteratureNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except (InvalidName, InvalidMetadata) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return _project_json(literature)
+
+    @router.delete("/{project_id}/literature/{literature_id}", status_code=204)
+    def delete_project_literature(project_id: UUID, literature_id: UUID) -> None:
+        try:
+            service.delete_in_project(project_id, literature_id)
+        except (ProjectNotFound, LiteratureNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
     return router
 
 
