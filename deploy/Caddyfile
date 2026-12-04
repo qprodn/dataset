@@ -6,7 +6,7 @@
 #
 # 接口只有一个入口 /dataset/api/...，前端、外部程序和测试都走它，不看 Accept 头。
 # 不带 /api 转给后端的只有 /health、/docs、/openapi.json（健康检查和接口文档）。
-# 页面路由（/projects、/projects/new、/projects/:id 及其下的页面）不转给后端，和 Vite 开发代理一样：
+# 页面路由（/projects/new、/projects/:id 及其下的页面）不转给后端，和 Vite 开发代理一样：
 # 先找静态文件，找不到的回退到入口页面。
 {
 	admin off

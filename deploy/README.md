@@ -20,7 +20,7 @@
 
 接口只有一个入口 `/dataset/api/...`：前端的接口请求、外部程序（脚本、别的服务）和测试都走它，例如 `/dataset/api/projects`。去掉 `/api` 后全部转给后端，不看请求头。
 
-`/dataset/projects/...` 只服务页面（`/dataset/projects`、`/dataset/projects/new`、`/dataset/projects/:id` 及其下的页面），和 Vite 开发代理一样：不转给后端，先找静态文件，找不到的回退到入口页面。用 GET 请求这个前缀下的地址，拿回的是入口页面的 HTML，不是接口数据；已有的书签不用换。
+`/dataset/projects/...` 只服务页面（`/dataset/projects/new`、`/dataset/projects/:id` 及其下的页面，首页在 `/dataset/`），和 Vite 开发代理一样：不转给后端，先找静态文件，找不到的回退到入口页面。用 GET 请求这个前缀下的地址，拿回的是入口页面的 HTML，不是接口数据；已有的书签不用换。
 
 `/dataset` 和 `/api` 由 `web` 容器里的 Caddy 去掉，`backend` 的路由不带这些前缀，收到的仍是 `/projects/...`。
 
