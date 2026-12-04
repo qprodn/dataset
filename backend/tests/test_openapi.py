@@ -29,7 +29,7 @@ _DOWNLOAD = "/projects/{project_id}/literature/{literature_id}/original"
 _ONE_LITERATURE = "/projects/{project_id}/literature/{literature_id}"
 
 
-def test_original_download_is_documented_as_binary(client: TestClient) -> None:
+def test_download_is_documented_as_binary(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
 
     (content,) = paths[_DOWNLOAD]["get"]["responses"]["200"]["content"].values()
@@ -37,7 +37,7 @@ def test_original_download_is_documented_as_binary(client: TestClient) -> None:
     assert content["schema"] == {"type": "string", "format": "binary"}
 
 
-def test_original_download_is_documented_like_taking_one_literature(
+def test_download_is_documented_like_taking_one_literature(
     client: TestClient,
 ) -> None:
     paths = client.get("/openapi.json").json()["paths"]

@@ -690,7 +690,7 @@ def test_download_keeps_the_header_well_formed_for_an_unsafe_file_name(
     client: TestClient, filename: str, fallback: str, encoded: str
 ) -> None:
     project_id = _project(client, "电厂规程问答")
-    imported = _imported_raw(client, project_id, filename)
+    imported = _imported_with_verbatim_file_name(client, project_id, filename)
 
     response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
 
@@ -714,7 +714,7 @@ def test_download_keeps_the_file_name_recorded_at_import(client: TestClient) -> 
     assert response.headers["content-disposition"] == 'attachment; filename="pump.txt"'
 
 
-def test_downloading_leaves_the_literature_unchanged(client: TestClient) -> None:
+def test_download_leaves_the_literature_unchanged(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     imported = _imported(
         client, project_id, "给水泵运行规程", "pump.txt", b"pump text", '{"年份": "2021"}'
@@ -728,7 +728,7 @@ def test_downloading_leaves_the_literature_unchanged(client: TestClient) -> None
     assert client.get(base).json() == before
 
 
-def test_same_named_literature_download_their_own_originals(client: TestClient) -> None:
+def test_download_gives_same_named_literature_their_own_originals(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     first = _imported(client, project_id, "锅炉运行规程", "a.txt", b"first body")
     second = _imported(client, project_id, "锅炉运行规程", "锅炉运行规程.md", b"second body")
@@ -748,7 +748,7 @@ def test_same_named_literature_download_their_own_originals(client: TestClient) 
     ]
 
 
-def test_original_of_another_projects_literature_is_not_found(client: TestClient) -> None:
+def test_download_of_another_projects_literature_is_not_found(client: TestClient) -> None:
     power_plant = _project(client, "电厂规程问答")
     grid = _project(client, "电网检修记录")
     grid_literature = _imported(client, grid, "线路巡视记录", "b.txt", b"b")
@@ -766,7 +766,7 @@ def test_original_of_another_projects_literature_is_not_found(client: TestClient
     assert (own.status_code, own.content) == (200, b"b")
 
 
-def test_original_of_a_deleted_literature_is_not_found(client: TestClient) -> None:
+def test_download_of_a_deleted_literature_is_not_found(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
 
@@ -778,7 +778,7 @@ def test_original_of_a_deleted_literature_is_not_found(client: TestClient) -> No
     assert response.json()["detail"] == f"literature {imported['id']} was not found"
 
 
-def test_original_routes_of_a_missing_project_are_not_found(client: TestClient) -> None:
+def test_download_from_a_missing_project_is_not_found(client: TestClient) -> None:
     missing = "00000000-0000-7000-8000-000000000001"
 
     response = client.get(f"/projects/{missing}/literature/{missing}/original")
@@ -787,7 +787,7 @@ def test_original_routes_of_a_missing_project_are_not_found(client: TestClient) 
     assert response.json()["detail"] == f"project {missing} was not found"
 
 
-def test_original_of_a_non_uuid_id_is_rejected(client: TestClient) -> None:
+def test_download_with_a_non_uuid_id_is_rejected(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
 
     responses = [
@@ -802,7 +802,7 @@ def test_original_of_a_non_uuid_id_is_rejected(client: TestClient) -> None:
         assert isinstance(response.json()["detail"], list)
 
 
-def test_missing_original_object_is_a_server_error(
+def test_download_with_a_missing_original_object_is_a_server_error(
     client: TestClient, storage_root: Path, database_url: str
 ) -> None:
     project_id = _project(client, "电厂规程问答")
@@ -818,7 +818,7 @@ def test_missing_original_object_is_a_server_error(
     assert response.status_code == 500
 
 
-def test_missing_original_record_is_a_server_error(
+def test_download_with_a_missing_original_record_is_a_server_error(
     client: TestClient, storage_root: Path, database_url: str
 ) -> None:
     project_id = _project(client, "电厂规程问答")
@@ -838,7 +838,7 @@ def test_missing_original_record_is_a_server_error(
     assert response.status_code == 500
 
 
-def test_original_is_read_in_chunks_and_closed_afterwards(
+def test_download_reads_the_original_in_chunks_and_closes_it_afterwards(
     client: TestClient, storage_root: Path, database_url: str
 ) -> None:
     project_id = _project(client, "电厂规程问答")
@@ -896,10 +896,10 @@ def _import(
     )
 
 
-def _imported_raw(
+def _imported_with_verbatim_file_name(
     client: TestClient, project_id: str, filename: str
 ) -> dict[str, object]:
-    """照 curl 和浏览器的做法自己拼 multipart，文件名原样放进引号里。
+    """自己拼 multipart 请求体，让文件名原样存下来，照 curl 和浏览器的做法。
 
     测试客户端会把引号转成 %22、把控制字符转成 %XX，存不下这样的文件名。
     """
