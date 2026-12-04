@@ -3,7 +3,7 @@
 两个独立镜像、两个独立容器，由同一个 compose 文件编排：
 
 - `backend`：FastAPI + uvicorn，只在容器网络内可见，通过 `host.docker.internal` 访问宿主机上 1Panel 管理的 pg 和 MinIO
-- `web`：Caddy 托管 React 构建产物，并把 `/projects`、`/health` 转给 `backend`，对外暴露 `${WEB_PORT}`
+- `web`：Caddy 托管 React 构建产物，并把 `/projects`、`/api`、`/health` 和接口文档（`/docs`、`/openapi.json`）转给 `backend`，对外暴露 `${WEB_PORT}`，整个站点在基础路径 `/dataset` 下
 
 | 文件 | 作用 |
 |---|---|
@@ -13,6 +13,22 @@
 | `compose.yaml` | 编排，项目名 `dataset` |
 | `init-server.sh` | 初始化 pg 库、MinIO 桶和专用账号，可重复执行 |
 | `.env.example` | 环境变量模板 |
+
+## 基础路径
+
+整个站点挂在 `/dataset` 下：页面是 `http://<主机>:${WEB_PORT}/dataset/`，健康检查是 `/dataset/health`，接口文档是 `/dataset/docs`（没有鉴权，和接口一样对外公开）。不带 `/dataset` 的地址会带着原路径跳转过去（308），旧地址和书签还能用。
+
+接口有两个入口，到后端是同一套路由：
+
+- `/dataset/api/...`：给外部程序（脚本、别的服务）直接调用，例如 `/dataset/api/projects`。去掉 `/api` 后全部转给后端，不看请求头。
+- `/dataset/projects/...`：前端页面自己用的，和页面路由共用前缀，靠「GET 且 `Accept` 含 `text/html` 交给页面」来区分。
+
+`/dataset` 由 `web` 容器里的 Caddy 去掉，`backend` 的路由不带基础路径，收到的仍是 `/projects/...`。
+
+- 站点的基础路径写在两处，必须一致：`Caddyfile` 和前端构建时的 `frontend/vite.config.ts`（`base`）。改了要重新构建 `web` 镜像。
+- 接口文档要知道接口入口的路径：`compose.yaml` 里 `backend` 的 `UVICORN_ROOT_PATH`，文档页面据此引用 `/dataset/api/openapi.json`，「Try it out」发出的请求也走 `/dataset/api`。它要和 `Caddyfile` 里的接口入口一致，改了重启 `backend` 即可；后端单独部署时按它前面的路径改。
+
+`web` 前面如果还有别的反向代理，把 `/dataset` 开头的请求原样转过来。在前一层就把前缀去掉的话，这里收到的地址不带 `/dataset`，会被跳回 `/dataset` 下，来回循环。
 
 ## 首次部署
 
@@ -24,7 +40,7 @@ ssh tx1 'sudo mkdir -p /opt/dataset && sudo chown ubuntu:ubuntu /opt/dataset'
 rsync -a --delete \
   --exclude .git --exclude node_modules --exclude .venv --exclude __pycache__ \
   --exclude .pytest_cache --exclude .ruff_cache --exclude frontend/dist --exclude prototype \
-  --exclude .DS_Store --exclude 'deploy/.env' \
+  --exclude .DS_Store --exclude .zcode --exclude 'deploy/.env' \
   ./ tx1:/opt/dataset/
 
 # 服务器：写 .env、初始化、构建启动

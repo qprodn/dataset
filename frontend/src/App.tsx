@@ -10,7 +10,7 @@ import { Projects } from "./pages/Projects"
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<Projects />} />

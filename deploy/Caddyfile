@@ -1,7 +1,12 @@
-# 前端容器：Caddy 托管 React 构建产物，并把 /projects 下的 API 请求转给后端容器。
+# 前端容器：Caddy 托管 React 构建产物，并把 /projects 下的 API 请求和接口文档转给后端容器。
+#
+# 整个站点在基础路径 /dataset 下，和前端构建时的 Vite base（frontend/vite.config.ts）必须一致。
+# 后端的路由不带基础路径：/dataset 在这里去掉，后端收到的仍是 /projects/...。
+# 只有接口文档要知道接口入口的基础路径，见 compose.yaml 里给后端的 UVICORN_ROOT_PATH。
 #
 # 页面路由（/projects、/projects/new、/projects/:id 及其下的页面）和后端 API 共用 /projects 前缀。
 # 规则与 Vite 开发代理一致：浏览器导航是 GET 且 Accept 含 text/html，交给 SPA；其余都转给后端。
+# 给外部程序直接调用的入口是 /dataset/api/...，不看 Accept 头。
 {
 	admin off
 }
@@ -11,26 +16,45 @@
 	encode zstd gzip
 	log
 
-	# 文献原文上传大小上限
+	# 文献原件上传大小上限
 	request_body {
 		max_size 200MB
 	}
 
 	# route 内的指令按书写顺序执行，不重排
 	route {
-		@page {
-			method GET
-			header Accept *text/html*
-			path /projects*
+		# 不带斜杠的 /dataset 补上斜杠
+		redir /dataset /dataset/ 308
+
+		# 基础路径之外的请求带着原路径跳到 /dataset 下，旧地址还能用
+		@outside not path /dataset/*
+		redir @outside /dataset{uri} 308
+
+		# 去掉 /dataset 前缀后按下面的规则处理。handle_path 内的指令会被重排，所以里面再包一层 route。
+		handle_path /dataset/* {
+			route {
+				# 给外部程序直接调用的接口入口：/api 下的请求去掉前缀后全部转给后端，
+				# 不看 Accept 头，也不经过下面区分页面和接口的规则
+				handle_path /api/* {
+					reverse_proxy {$BACKEND_UPSTREAM:backend:8000}
+				}
+
+				@page {
+					method GET
+					header Accept *text/html*
+					path /projects*
+				}
+				rewrite @page /index.html
+
+				# 接口文档：/docs 页面和它读取的 /openapi.json
+				@api path /projects* /health /docs /openapi.json
+				reverse_proxy @api {$BACKEND_UPSTREAM:backend:8000}
+
+				try_files {path} /index.html
+				header /index.html Cache-Control "no-cache"
+				header /assets/* Cache-Control "public, max-age=31536000, immutable"
+				file_server
+			}
 		}
-		rewrite @page /index.html
-
-		@api path /projects* /health
-		reverse_proxy @api {$BACKEND_UPSTREAM:backend:8000}
-
-		try_files {path} /index.html
-		header /index.html Cache-Control "no-cache"
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
-		file_server
 	}
 }
