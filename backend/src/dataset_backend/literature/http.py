@@ -2,9 +2,17 @@ import json
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Body, File, Form, HTTPException, Path, Query, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 
+from dataset_backend.errors import (
+    INVALID_ID,
+    NOT_FOUND,
+    PROJECT_NOT_FOUND,
+    ErrorResponse,
+    Responses,
+    examples,
+)
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.domain import (
     InvalidLiteratureQuery,
@@ -19,24 +27,207 @@ from dataset_backend.literature.domain import (
 from dataset_backend.names import InvalidName, require_name
 from dataset_backend.project.domain import ProjectNotFound
 
+ProjectId = Annotated[UUID, Path(description="文献所属项目的编号。")]
+LiteratureId = Annotated[UUID, Path(description="文献编号。")]
+
+_NAME_RULE = "必填，去掉首尾空白后不能是空的，可以和项目里别的文献重名。"
+
 
 class LiteraturePatch(BaseModel):
+    """改文献名称或文献 metadata 的请求体。没出现的字段不改。"""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = None
-    metadata: object | None = None
+    name: Annotated[
+        str | None,
+        Field(
+            description=f"新的文献名称。{_NAME_RULE}写成 null 返回 422。",
+            examples=["给水泵运行规程"],
+        ),
+    ] = None
+    metadata: Annotated[
+        object | None,
+        Field(
+            description="新的文献 metadata，整份替换，不是合并。要传键和值都是字符串的对象，传 {} 就是清空。写成 null 返回 422。",
+            examples=[{"年份": "2021", "来源": "电厂"}, {}],
+        ),
+    ] = None
+
+
+PatchBody = Annotated[
+    LiteraturePatch,
+    Body(
+        openapi_examples={
+            "只改名称": {"value": {"name": "给水泵运行规程"}},
+            "只改文献 metadata": {
+                "value": {"metadata": {"年份": "2021", "来源": "电厂"}}
+            },
+            "清空文献 metadata": {"value": {"metadata": {}}},
+        }
+    ),
+]
+
+
+class LiteratureResponse(BaseModel):
+    """接口返回的一篇原始文献。"""
+
+    id: Annotated[
+        UUID,
+        Field(
+            description="文献编号，UUID。",
+            examples=["019b3f60-3c3a-7cc1-9d2e-5f8a1b2c3d4e"],
+        ),
+    ]
+    project_id: Annotated[
+        UUID,
+        Field(
+            description="所属项目的编号。",
+            examples=["019b3f60-3c3a-7cc1-9d2e-5f8a1b2c3d4c"],
+        ),
+    ]
+    name: Annotated[str, Field(description="文献名称。", examples=["给水泵运行规程"])]
+    metadata: Annotated[
+        dict[str, str],
+        Field(
+            description="文献 metadata，键和值都是字符串。没有就是空对象。",
+            examples=[{"年份": "2021", "来源": "电厂"}],
+        ),
+    ]
+    original_id: Annotated[
+        UUID,
+        Field(
+            description="原件的编号。一篇文献恰好一份原件，不与别的文献共用。",
+            examples=["019b3f60-3c3a-7cc1-9d2e-5f8a1b2c3d4f"],
+        ),
+    ]
+    created_at: Annotated[
+        str,
+        Field(
+            description="导入时间。UTC，ISO 8601，形如 2026-12-04T08:00:00.123456+00:00。",
+            examples=["2026-12-04T08:00:00.123456+00:00"],
+        ),
+    ]
+    updated_at: Annotated[
+        str,
+        Field(
+            description="最后一次改名称或文献 metadata 的时间，UTC，ISO 8601。没改过就和 created_at 相同。",
+            examples=["2026-12-04T09:30:00.000001+00:00"],
+        ),
+    ]
+
+
+_IMPORT_INVALID: Responses = {
+    422: {
+        "description": "请求没通过校验（缺了必填字段、`project_id` 不是 UUID，`detail` 是数组），或者违反了规则（`detail` 是一句话）：文献名称是空的、文献 metadata 不是 JSON 或不是字符串键值对、原件的类型不接受。检查的顺序见接口说明。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "缺了必填字段": {
+                    "detail": [
+                        {
+                            "type": "missing",
+                            "loc": ["body", "original"],
+                            "msg": "Field required",
+                            "input": None,
+                        }
+                    ]
+                },
+                "违反规则": {"detail": "name is required"},
+            }
+        ),
+    }
+}
+_SEARCH_INVALID: Responses = {
+    422: {
+        "description": "`project_id` 不是 UUID（请求校验没过，`detail` 是数组），或者检索条件不合规：`metadata_key` 和 `metadata_value` 个数不等，或者一对里只填了一半（`detail` 是 `metadata key and value must both be set`）。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "编号不是 UUID": {
+                    "detail": [
+                        {
+                            "type": "uuid_parsing",
+                            "loc": ["path", "project_id"],
+                            "msg": "Input should be a valid UUID, invalid character: found `n` at 0",
+                            "input": "not-a-uuid",
+                            "ctx": {"error": "invalid character: found `n` at 0"},
+                        }
+                    ]
+                },
+                "检索条件不合规": {"detail": "metadata key and value must both be set"},
+            }
+        ),
+    }
+}
+_PATCH_INVALID: Responses = {
+    422: {
+        "description": "请求体没通过校验（带了别的键、`name` 不是字符串，`detail` 是数组），或者违反了规则（`detail` 是一句话）：`name` 或 `metadata` 写成了 null、文献名称是空的、文献 metadata 不是字符串键值对。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "请求体没通过校验": {
+                    "detail": [
+                        {
+                            "type": "string_type",
+                            "loc": ["body", "name"],
+                            "msg": "Input should be a valid string",
+                            "input": 1,
+                        }
+                    ]
+                },
+                "违反规则": {"detail": "name is required"},
+            }
+        ),
+    }
+}
 
 
 def literature_router(service: LiteratureService) -> APIRouter:
     router = APIRouter(prefix="/projects")
 
-    @router.post("/{project_id}/literature", status_code=201)
+    @router.post(
+        "/{project_id}/literature",
+        status_code=201,
+        summary="导入原始文献",
+        response_description="新建的文献。",
+        responses=PROJECT_NOT_FOUND | _IMPORT_INVALID,
+    )
     def import_literature(
-        project_id: UUID,
-        name: str = Form(),
-        metadata: str = Form("{}"),
-        original: UploadFile = File(),
-    ) -> dict[str, object]:
+        project_id: ProjectId,
+        name: str = Form(description=f"文献名称。{_NAME_RULE}"),
+        metadata: str = Form(
+            "{}",
+            description='文献 metadata，一段 JSON 文本，内容是键和值都是字符串的对象。不填按 "{}" 处理，就是没有文献 metadata。',
+            examples=['{"年份": "2021", "来源": "电厂"}'],
+        ),
+        original: UploadFile = File(
+            description="原件。类型只看文件名后缀，接受 .pdf .doc .docx .txt .md .json .jsonl，不区分大小写。"
+        ),
+    ) -> LiteratureResponse:
+        """把一份文件存成这个项目里的一篇原始文献。
+
+        导入只存下这篇文献、它的文献 metadata 和它的原件。不切出文本块，也不调用模型（ADR 0018）。
+
+        请求是 `multipart/form-data`。缺了必填字段（`name` 传空字符串也算缺）、`project_id` 不是 UUID，属于请求校验没过，直接返回 422，`detail` 是数组。
+        字段过了校验之后，按下面的顺序检查，前一条不过就不再往后查：
+
+        | 顺序 | 情况 | 返回 | `detail` |
+        | --- | --- | --- | --- |
+        | 1 | `metadata` 不是合法的 JSON | 422 | `metadata must be json` |
+        | 2 | 项目不存在 | 404 | `project <编号> was not found` |
+        | 3 | `name` 只有空白（比如一个空格） | 422 | `name is required` |
+        | 4 | `metadata` 不是键和值都是字符串的对象 | 422 | `metadata must be an object of strings` |
+        | 5 | `original` 的文件名后缀不在接受范围内 | 422 | `original type is not accepted` |
+
+        几条规则：
+
+        - 原件的类型只看文件名后缀，不读内容。没有后缀的按不接受处理。
+        - `metadata` 的 JSON 文本里同一个键出现多次时不报错，后面的覆盖前面的。
+        - 文献名称可以和项目里别的文献重名。同一份文件要在两个项目里用，各导一次，算两篇原始文献、两份原件。
+        - 经线上入口（Caddy）时请求体上限 200MB，超出返回 413。
+
+        返回 201 和新建的文献，结构和「取一篇文献」一样。
+        """
         try:
             parsed_metadata = json.loads(metadata)
             filename = original.filename or ""
@@ -55,14 +246,62 @@ def literature_router(service: LiteratureService) -> APIRouter:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return _json(literature)
 
-    @router.get("/{project_id}/literature")
+    @router.get(
+        "/{project_id}/literature",
+        summary="检索项目里的原始文献",
+        response_description="符合条件的文献，按导入时间倒序，新的在前；没有符合条件的就是空数组。",
+        responses=PROJECT_NOT_FOUND | _SEARCH_INVALID,
+    )
     def list_literature(
-        project_id: UUID,
-        name: str | None = None,
-        metadata_key: Annotated[list[str], Query()] = [],
-        metadata_value: Annotated[list[str], Query()] = [],
-        metadata_has: Annotated[list[str], Query()] = [],
-    ) -> list[dict[str, object]]:
+        project_id: ProjectId,
+        name: Annotated[
+            str | None,
+            Query(
+                description="文献名称的检索条件：名称里包含这段文字就算命中，区分大小写。去掉首尾空白，去掉后是空白的就不管名称。% 和 _ 按字面匹配。",
+                examples=["规程"],
+            ),
+        ] = None,
+        metadata_key: Annotated[
+            list[str],
+            Query(
+                description="要满足的文献 metadata 条件的键，和 metadata_value 按位置一一对应。同一个参数写多次就是多个条件。",
+                examples=["年份"],
+            ),
+        ] = [],
+        metadata_value: Annotated[
+            list[str],
+            Query(
+                description="要满足的文献 metadata 条件的值，和 metadata_key 按位置一一对应，精确匹配。",
+                examples=["2021"],
+            ),
+        ] = [],
+        metadata_has: Annotated[
+            list[str],
+            Query(
+                description="文献 metadata 里要有这些键，值不限。同一个参数写多次就是多个条件。",
+                examples=["来源"],
+            ),
+        ] = [],
+    ) -> list[LiteratureResponse]:
+        """在一个项目里检索原始文献：按文献名称和这篇文献当前的文献 metadata 找。
+
+        三个条件可以任意组合，同时给出时要全部满足。结果按导入时间倒序，新的在前。
+        项目不存在返回 404；项目里没有符合条件的文献返回空数组。
+
+        - `name`：名称里包含这段文字就算命中，区分大小写。`%` 和 `_` 按字面匹配，不当通配符。
+        - `metadata_key` 和 `metadata_value`：一对就是一条「这个键的值正好是这个」的条件，精确匹配，匹配时不去掉首尾空白。
+          第 1 个 key 对第 1 个 value，第 2 个对第 2 个，以此类推。
+          两个参数的个数必须相等；每一对要么都填，要么都空（都空的这对不算条件），只填一半就不合规。
+        - `metadata_has`：文献 metadata 里有这些键，值不限。空白的忽略。
+
+        检索条件不合规返回 422，`detail` 是 `metadata key and value must both be set`。
+
+        例：找的是名称里含「规程」、`年份` 的值是 `2021`、并且记了 `来源` 这个键的文献。
+
+        ```
+        GET /projects/{project_id}/literature?name=规程&metadata_key=年份&metadata_value=2021&metadata_has=来源
+        ```
+        """
         try:
             query = literature_query(name, metadata_key, metadata_value, metadata_has)
             literature = service.list(project_id, query)
@@ -72,18 +311,45 @@ def literature_router(service: LiteratureService) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return [_json(item) for item in literature]
 
-    @router.get("/{project_id}/literature/{literature_id}")
-    def get_literature(project_id: UUID, literature_id: UUID) -> dict[str, object]:
+    @router.get(
+        "/{project_id}/literature/{literature_id}",
+        summary="取一篇文献",
+        response_description="这篇文献。",
+        responses=NOT_FOUND | INVALID_ID,
+    )
+    def get_literature(
+        project_id: ProjectId, literature_id: LiteratureId
+    ) -> LiteratureResponse:
+        """取一篇文献的名称、文献 metadata 和原件编号。
+
+        项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404。
+        这里只返回原件的编号，原件没有读取的接口。
+        """
         try:
             literature = service.get(project_id, literature_id)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return _json(literature)
 
-    @router.patch("/{project_id}/literature/{literature_id}")
+    @router.patch(
+        "/{project_id}/literature/{literature_id}",
+        summary="改文献名称或文献 metadata",
+        response_description="改后的文献。",
+        responses=NOT_FOUND | _PATCH_INVALID,
+    )
     def update_literature(
-        project_id: UUID, literature_id: UUID, patch: LiteraturePatch
-    ) -> dict[str, object]:
+        project_id: ProjectId, literature_id: LiteratureId, patch: PatchBody
+    ) -> LiteratureResponse:
+        """改一篇文献的名称或文献 metadata。请求体里没出现的字段不改。
+
+        - `name`：新的文献名称，规则同导入。写成 `null` 返回 422。
+        - `metadata`：新的文献 metadata，整份替换，不是合并。传 `{}` 就是清空。不是键和值都是字符串的对象，或者写成 `null`，返回 422。
+        - 请求体里出现这两个以外的键，返回 422（请求校验没过）。
+
+        名称和文献 metadata 都和现在一样时，不写库，`updated_at` 不变。
+
+        返回 200 和改后的文献，结构和「取一篇文献」一样。
+        """
         try:
             change = _change(patch)
             literature = service.update(project_id, literature_id, change)
@@ -93,8 +359,21 @@ def literature_router(service: LiteratureService) -> APIRouter:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return _json(literature)
 
-    @router.delete("/{project_id}/literature/{literature_id}", status_code=204)
-    def delete_literature(project_id: UUID, literature_id: UUID) -> None:
+    @router.delete(
+        "/{project_id}/literature/{literature_id}",
+        status_code=204,
+        summary="删除一篇文献",
+        response_description="已删除，没有响应体。",
+        responses=NOT_FOUND | INVALID_ID,
+    )
+    def delete_literature(project_id: ProjectId, literature_id: LiteratureId) -> None:
+        """删除一篇原始文献。
+
+        连带删掉它的文献 metadata 和它的原件。删掉之后不能撤销。
+
+        成功返回 204，没有响应体。
+        项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404；同一篇删第二次也是 404。
+        """
         try:
             service.delete(project_id, literature_id)
         except (ProjectNotFound, LiteratureNotFound) as error:
@@ -115,13 +394,13 @@ def _change(patch: LiteraturePatch) -> LiteratureChange:
     return LiteratureChange(name=name, metadata=metadata)
 
 
-def _json(literature: Literature) -> dict[str, object]:
-    return {
-        "id": str(literature.id),
-        "project_id": str(literature.project_id),
-        "name": literature.name,
-        "metadata": literature.metadata,
-        "original_id": str(literature.original_id),
-        "created_at": literature.created_at.isoformat(),
-        "updated_at": literature.updated_at.isoformat(),
-    }
+def _json(literature: Literature) -> LiteratureResponse:
+    return LiteratureResponse(
+        id=literature.id,
+        project_id=literature.project_id,
+        name=literature.name,
+        metadata=literature.metadata,
+        original_id=literature.original_id,
+        created_at=literature.created_at.isoformat(),
+        updated_at=literature.updated_at.isoformat(),
+    )
