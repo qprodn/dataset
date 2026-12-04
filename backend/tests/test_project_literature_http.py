@@ -808,10 +808,12 @@ def test_missing_original_object_is_a_server_error(
     project_id = _project(client, "电厂规程问答")
     imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
     (storage_root / str(imported["original_id"])).unlink()
+    url = f"/projects/{project_id}/literature/{imported['id']}/original"
 
-    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(
-        f"/projects/{project_id}/literature/{imported['id']}/original"
-    )
+    # 同一个请求发两遍：会抛异常的 client 上抛的就是原件不存在的错误，500 只能来自它。
+    with pytest.raises(ObjectNotFound):
+        client.get(url)
+    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(url)
 
     assert response.status_code == 500
 
@@ -826,10 +828,12 @@ def test_missing_original_record_is_a_server_error(
             "DELETE FROM file.stored_object WHERE id = %(id)s",
             {"id": UUID(str(imported["original_id"]))},
         )
+    url = f"/projects/{project_id}/literature/{imported['id']}/original"
 
-    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(
-        f"/projects/{project_id}/literature/{imported['id']}/original"
-    )
+    # 同一个请求发两遍：会抛异常的 client 上抛的就是原件记录不存在的错误，500 只能来自它。
+    with pytest.raises(ObjectNotFound):
+        client.get(url)
+    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(url)
 
     assert response.status_code == 500
 
