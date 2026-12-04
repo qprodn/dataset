@@ -362,7 +362,10 @@ def literature_router(service: LiteratureService) -> APIRouter:
         | `Content-Length` | 原件的字节数 |
         | `Content-Disposition` | `attachment`，文件名是导入时的原始文件名 |
 
+        原始文件名里带路径（比如 `锅炉/规程.txt`）时，文件名只取最后一段，这里是 `规程.txt`。
         原始文件名含非 ASCII 字符（比如中文）时，文件名按 RFC 5987 用 `filename*` 传，另给一个只含 ASCII 字符的 `filename` 作为退路。
+
+        经线上入口（Caddy）时，要求了压缩的响应会被压缩，不再带 `Content-Length`；要核对字节数就不要要求压缩，请求头写 `Accept-Encoding: identity`。
 
         项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404，和「取一篇文献」一样。
 

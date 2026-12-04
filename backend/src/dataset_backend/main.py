@@ -39,8 +39,9 @@ DESCRIPTION = """数据集制作的后端接口。现在只有项目和项目里
 1. `POST /projects` 新建项目
 2. `POST /projects/{project_id}/literature` 往项目里导入原始文献
 3. `GET /projects/{project_id}/literature` 检索
-4. `PATCH /projects/{project_id}/literature/{literature_id}` 改名称或文献 metadata
-5. `DELETE /projects/{project_id}/literature/{literature_id}` 删除
+4. `GET /projects/{project_id}/literature/{literature_id}/original` 取原件
+5. `PATCH /projects/{project_id}/literature/{literature_id}` 改名称或文献 metadata
+6. `DELETE /projects/{project_id}/literature/{literature_id}` 删除
 """
 
 TAGS = [
@@ -50,7 +51,7 @@ TAGS = [
     },
     {
         "name": "原始文献",
-        "description": "原始文献只属于一个项目，导入、检索、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。",
+        "description": "原始文献只属于一个项目，导入、检索、取原件、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。",
     },
     {"name": "健康检查", "description": "探活。"},
 ]
