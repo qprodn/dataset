@@ -98,13 +98,13 @@ export async function getProject(id: string): Promise<Project> {
   return readJson(await request(`/projects/${id}`))
 }
 
-// 接口请求都带上站点的基础路径（见 vite.config.ts 的 base）。
+// 接口请求都带上站点的基础路径（见 vite.config.ts 的 base）和接口入口 /api，页面地址不带 /api。
 const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "")
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
-    response = await fetch(`${BASE_PATH}${path}`, init)
+    response = await fetch(`${BASE_PATH}/api${path}`, init)
   } catch {
     throw new ApiError("现在连不上后端", 0)
   }
