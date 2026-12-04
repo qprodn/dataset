@@ -19,19 +19,19 @@ class LocalObjectStore:
         path.write_bytes(body)
 
     def get(self, storage_key: str) -> bytes:
-        path = self._path(storage_key)
-        if not path.is_file():
-            raise ObjectNotFound(UUID(storage_key))
-        return path.read_bytes()
+        return self._existing_path(storage_key).read_bytes()
 
     def open(self, storage_key: str) -> BinaryIO:
-        path = self._path(storage_key)
-        if not path.is_file():
-            raise ObjectNotFound(UUID(storage_key))
-        return path.open("rb")
+        return self._existing_path(storage_key).open("rb")
 
     def delete(self, storage_key: str) -> None:
         self._path(storage_key).unlink(missing_ok=True)
+
+    def _existing_path(self, storage_key: str) -> Path:
+        path = self._path(storage_key)
+        if not path.is_file():
+            raise ObjectNotFound(UUID(storage_key))
+        return path
 
     def _path(self, storage_key: str) -> Path:
         return self._root / storage_key

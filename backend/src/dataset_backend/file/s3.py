@@ -34,15 +34,15 @@ class S3ObjectStore:
         self._client.put_object(Bucket=self._bucket, Key=storage_key, Body=body)
 
     def get(self, storage_key: str) -> bytes:
-        try:
-            response = self._client.get_object(Bucket=self._bucket, Key=storage_key)
-        except ClientError as error:
-            if _is_missing(error):
-                raise ObjectNotFound(UUID(storage_key)) from error
-            raise
-        return response["Body"].read()
+        return self._fetch_body(storage_key).read()
 
     def open(self, storage_key: str) -> BinaryIO:
+        return self._fetch_body(storage_key)
+
+    def delete(self, storage_key: str) -> None:
+        self._client.delete_object(Bucket=self._bucket, Key=storage_key)
+
+    def _fetch_body(self, storage_key: str) -> BinaryIO:
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=storage_key)
         except ClientError as error:
@@ -50,9 +50,6 @@ class S3ObjectStore:
                 raise ObjectNotFound(UUID(storage_key)) from error
             raise
         return response["Body"]
-
-    def delete(self, storage_key: str) -> None:
-        self._client.delete_object(Bucket=self._bucket, Key=storage_key)
 
 
 def _is_missing(error: ClientError) -> bool:
