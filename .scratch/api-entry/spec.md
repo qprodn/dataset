@@ -1,6 +1,6 @@
 # 接口只留一个入口：`/dataset/api`
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## 问题
 
