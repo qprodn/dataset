@@ -1,4 +1,4 @@
-# 前端镜像：Node 构建 React 静态文件，Caddy 负责托管并把接口入口 /api 下的请求和接口文档转给 backend。
+# 前端镜像：Node 构建 React 静态文件，Caddy 负责托管并把接口入口 /api 下的请求、健康检查和接口文档转给 backend。
 # 构建上下文是仓库根目录：docker build -f deploy/Dockerfile.web .
 FROM node:22-alpine AS build
 # 国内服务器可换成 https://registry.npmmirror.com

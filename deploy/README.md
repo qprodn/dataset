@@ -25,6 +25,7 @@
 `/dataset` 和 `/api` 由 `web` 容器里的 Caddy 去掉，`backend` 的路由不带这些前缀，收到的仍是 `/projects/...`。
 
 - 站点的基础路径写在两处，必须一致：`Caddyfile` 和前端构建时的 `frontend/vite.config.ts`（`base`）。改了要重新构建 `web` 镜像。
+- 接口入口的 `/api` 也写在前端的两处，必须和 `Caddyfile` 的 `handle_path /api/*` 一致：`frontend/src/api.ts`（接口请求的地址）和 `frontend/vite.config.ts`（开发代理）。前端这边改了要重新构建 `web` 镜像。
 - 接口文档要知道接口入口的路径：`compose.yaml` 里 `backend` 的 `UVICORN_ROOT_PATH`，文档页面据此引用 `/dataset/api/openapi.json`，「Try it out」发出的请求也走 `/dataset/api`。它要和 `Caddyfile` 里的接口入口一致，改了重启 `backend` 即可；后端单独部署时按它前面的路径改。
 
 `web` 前面如果还有别的反向代理，把 `/dataset` 开头的请求原样转过来。在前一层就把前缀去掉的话，这里收到的地址不带 `/dataset`，会被跳回 `/dataset` 下，来回循环。

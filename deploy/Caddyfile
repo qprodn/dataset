@@ -17,7 +17,7 @@
 	encode zstd gzip
 	log
 
-	# 文献原件上传大小上限
+	# 文献原件导入大小上限
 	request_body {
 		max_size 200MB
 	}
@@ -39,9 +39,9 @@
 					reverse_proxy {$BACKEND_UPSTREAM:backend:8000}
 				}
 
-				# 接口文档：/docs 页面和它读取的 /openapi.json
-				@api path /health /docs /openapi.json
-				reverse_proxy @api {$BACKEND_UPSTREAM:backend:8000}
+				# 不带 /api 转给后端的只有这三条：健康检查 /health，接口文档 /docs 页面和它读取的 /openapi.json
+				@no_api path /health /docs /openapi.json
+				reverse_proxy @no_api {$BACKEND_UPSTREAM:backend:8000}
 
 				try_files {path} /index.html
 				header /index.html Cache-Control "no-cache"
