@@ -42,11 +42,9 @@ class FileService:
             raise ObjectNotFound(object_id)
         return self._store.get(stored.storage_key)
 
-    def open(self, object_id: UUID) -> BinaryIO:
-        stored = self._repository.get(object_id)
-        if stored is None:
-            raise ObjectNotFound(object_id)
-        return self._store.open(stored.storage_key)
+    def open(self, object_id: UUID) -> tuple[StoredObject, BinaryIO]:
+        stored = self.get(object_id)
+        return stored, self._store.open(stored.storage_key)
 
     def delete(self, object_id: UUID) -> None:
         stored = self._repository.get(object_id)

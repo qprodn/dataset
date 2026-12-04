@@ -89,8 +89,7 @@ class LiteratureService:
         self, project_id: UUID, literature_id: UUID
     ) -> tuple[StoredObject, BinaryIO]:
         literature = self.get(project_id, literature_id)
-        stored = self._files.get(literature.original_id)
-        return stored, self._files.open(literature.original_id)
+        return self._files.open(literature.original_id)
 
     def update(
         self, project_id: UUID, literature_id: UUID, change: LiteratureChange

@@ -27,7 +27,10 @@ def test_store_then_open_streams_the_same_bytes(file_service) -> None:
         body=b"hello",
     )
 
-    with file_service.open(stored.id) as stream:
+    loaded, stream = file_service.open(stored.id)
+
+    assert loaded == stored
+    with stream:
         assert stream.read(3) == b"hel"
         assert stream.read(3) == b"lo"
         assert stream.read(3) == b""
