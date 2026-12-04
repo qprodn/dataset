@@ -3,7 +3,7 @@
 两个独立镜像、两个独立容器，由同一个 compose 文件编排：
 
 - `backend`：FastAPI + uvicorn，只在容器网络内可见，通过 `host.docker.internal` 访问宿主机上 1Panel 管理的 pg 和 MinIO
-- `web`：Caddy 托管 React 构建产物，并把 `/projects`、`/api`、`/health` 和接口文档（`/docs`、`/openapi.json`）转给 `backend`，对外暴露 `${WEB_PORT}`，整个站点在基础路径 `/dataset` 下
+- `web`：Caddy 托管 React 构建产物，并把接口入口 `/api`、`/health` 和接口文档（`/docs`、`/openapi.json`）转给 `backend`，对外暴露 `${WEB_PORT}`，整个站点在基础路径 `/dataset` 下
 
 | 文件 | 作用 |
 |---|---|
@@ -18,12 +18,11 @@
 
 整个站点挂在 `/dataset` 下：页面是 `http://<主机>:${WEB_PORT}/dataset/`，健康检查是 `/dataset/health`，接口文档是 `/dataset/docs`（没有鉴权，和接口一样对外公开）。不带 `/dataset` 的地址会带着原路径跳转过去（308），旧地址和书签还能用。
 
-接口有两个入口，到后端是同一套路由：
+接口只有一个入口 `/dataset/api/...`：前端的接口请求、外部程序（脚本、别的服务）和测试都走它，例如 `/dataset/api/projects`。去掉 `/api` 后全部转给后端，不看请求头。
 
-- `/dataset/api/...`：给外部程序（脚本、别的服务）直接调用，例如 `/dataset/api/projects`。去掉 `/api` 后全部转给后端，不看请求头。
-- `/dataset/projects/...`：前端页面自己用的，和页面路由共用前缀，靠「GET 且 `Accept` 含 `text/html` 交给页面」来区分。
+`/dataset/projects/...` 只服务页面（`/dataset/projects`、`/dataset/projects/new`、`/dataset/projects/:id` 及其下的页面），和 Vite 开发代理一样：不转给后端，先找静态文件，找不到的回退到入口页面。用 GET 请求这个前缀下的地址，拿回的是入口页面的 HTML，不是接口数据；已有的书签不用换。
 
-`/dataset` 由 `web` 容器里的 Caddy 去掉，`backend` 的路由不带基础路径，收到的仍是 `/projects/...`。
+`/dataset` 和 `/api` 由 `web` 容器里的 Caddy 去掉，`backend` 的路由不带这些前缀，收到的仍是 `/projects/...`。
 
 - 站点的基础路径写在两处，必须一致：`Caddyfile` 和前端构建时的 `frontend/vite.config.ts`（`base`）。改了要重新构建 `web` 镜像。
 - 接口文档要知道接口入口的路径：`compose.yaml` 里 `backend` 的 `UVICORN_ROOT_PATH`，文档页面据此引用 `/dataset/api/openapi.json`，「Try it out」发出的请求也走 `/dataset/api`。它要和 `Caddyfile` 里的接口入口一致，改了重启 `backend` 即可；后端单独部署时按它前面的路径改。

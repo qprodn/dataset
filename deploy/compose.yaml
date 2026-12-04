@@ -14,7 +14,7 @@ services:
     env_file: .env
     environment:
       # 接口文档的基础路径：文档页面据此引用 /dataset/api/openapi.json，「Try it out」也走 /dataset/api。
-      # 和 Caddyfile 里给外部程序用的接口入口一致；后端单独部署时按它前面的路径改。
+      # 和 Caddyfile 里的接口入口一致；后端单独部署时按它前面的路径改。
       UVICORN_ROOT_PATH: /dataset/api
     # 让容器能通过 host.docker.internal 访问宿主机上的 pg / MinIO
     extra_hosts:
