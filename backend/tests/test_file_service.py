@@ -20,6 +20,19 @@ def test_store_then_read_returns_the_same_bytes(file_service) -> None:
     assert loaded.media_type == "text/plain"
 
 
+def test_store_then_open_streams_the_same_bytes(file_service) -> None:
+    stored = file_service.store(
+        original_name="note.txt",
+        media_type="text/plain",
+        body=b"hello",
+    )
+
+    with file_service.open(stored.id) as stream:
+        assert stream.read(3) == b"hel"
+        assert stream.read(3) == b"lo"
+        assert stream.read(3) == b""
+
+
 def test_delete_removes_the_stored_bytes(file_service) -> None:
     stored = file_service.store(
         original_name="note.txt",

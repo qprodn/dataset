@@ -1,8 +1,11 @@
 import json
-from typing import Annotated
+from collections.abc import Iterator
+from typing import Annotated, BinaryIO
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, Path, Query, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, Path, Query, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from dataset_backend.errors import (
@@ -31,6 +34,7 @@ ProjectId = Annotated[UUID, Path(description="文献所属项目的编号。")]
 LiteratureId = Annotated[UUID, Path(description="文献编号。")]
 
 _NAME_RULE = "必填，去掉首尾空白后不能是空的，可以和项目里别的文献重名。"
+_CHUNK_SIZE = 64 * 1024
 
 
 class LiteraturePatch(BaseModel):
@@ -180,6 +184,13 @@ _PATCH_INVALID: Responses = {
         ),
     }
 }
+_ORIGINAL_BYTES: Responses = {
+    200: {
+        "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+        },
+    }
+}
 
 
 def literature_router(service: LiteratureService) -> APIRouter:
@@ -323,13 +334,52 @@ def literature_router(service: LiteratureService) -> APIRouter:
         """取一篇文献的名称、文献 metadata 和原件编号。
 
         项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404。
-        这里只返回原件的编号，原件没有读取的接口。
+        这里只返回原件的编号，原件的字节由「取原件」返回。
         """
         try:
             literature = service.get(project_id, literature_id)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return _json(literature)
+
+    @router.get(
+        "/{project_id}/literature/{literature_id}/original",
+        summary="取原件",
+        response_class=StreamingResponse,
+        response_description="导入时存下的原件，响应体是它的字节。这里按二进制记，实际的媒体类型见响应头 `Content-Type`。",
+        responses=NOT_FOUND | INVALID_ID | _ORIGINAL_BYTES,
+    )
+    def get_original(
+        project_id: ProjectId, literature_id: LiteratureId
+    ) -> Response:
+        """取一篇原始文献的原件：导入时存下的那份字节，一次整份返回，不支持断点续传。
+
+        响应头说明这份原件，三个值都是导入时记下的，不随文献改名而变：
+
+        | 响应头 | 值 |
+        | --- | --- |
+        | `Content-Type` | 按文件名后缀记下的媒体类型 |
+        | `Content-Length` | 原件的字节数 |
+        | `Content-Disposition` | `attachment`，文件名是导入时的原始文件名 |
+
+        原始文件名含非 ASCII 字符（比如中文）时，文件名按 RFC 5987 用 `filename*` 传，另给一个只含 ASCII 字符的 `filename` 作为退路。
+
+        项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404，和「取一篇文献」一样。
+
+        文献还在、它的原件的记录或对象却已经不在，属于数据损坏，返回 500。
+        """
+        try:
+            stored, stream = service.open_original(project_id, literature_id)
+        except (ProjectNotFound, LiteratureNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return StreamingResponse(
+            _chunks(stream),
+            headers={
+                "Content-Type": stored.media_type,
+                "Content-Length": str(stored.size_bytes),
+                "Content-Disposition": _attachment(stored.original_name),
+            },
+        )
 
     @router.patch(
         "/{project_id}/literature/{literature_id}",
@@ -392,6 +442,30 @@ def _change(patch: LiteraturePatch) -> LiteratureChange:
     if "metadata" in patch.model_fields_set:
         metadata = require_metadata(patch.metadata)
     return LiteratureChange(name=name, metadata=metadata)
+
+
+def _chunks(stream: BinaryIO) -> Iterator[bytes]:
+    """按块读一个流，读完或者读的过程中出了错都把流关掉：Starlette 不会关交给它的内容。"""
+    try:
+        while chunk := stream.read(_CHUNK_SIZE):
+            yield chunk
+    finally:
+        stream.close()
+
+
+def _attachment(name: str) -> str:
+    """把原始文件名拼成 `Content-Disposition: attachment` 的值，只取最后一段路径。
+
+    文件名全是能放进引号里的 ASCII 字符时只用 `filename`；否则另按 RFC 5987 用 `filename*` 传原名，
+    `filename` 里把放不进去的字符各换成 1 个下划线，作为退路。
+    """
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    ascii_name = "".join(
+        c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in name
+    )
+    if ascii_name == name:
+        return f'attachment; filename="{name}"'
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
 def _json(literature: Literature) -> LiteratureResponse:

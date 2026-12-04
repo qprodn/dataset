@@ -1,3 +1,8 @@
+import io
+from email.message import Message
+from email.utils import collapse_rfc2231_value
+from pathlib import Path
+from typing import BinaryIO, cast
 from uuid import UUID
 
 import psycopg
@@ -5,7 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dataset_backend.file.application import FileService
-from dataset_backend.file.domain import ObjectNotFound
+from dataset_backend.file.domain import ObjectNotFound, ObjectStore
+from dataset_backend.file.infrastructure import LocalObjectStore
+from dataset_backend.main import create_app
 
 
 def test_import_makes_the_literature_listed_in_the_project(client: TestClient) -> None:
@@ -606,6 +613,247 @@ def test_search_with_no_match_is_an_empty_list(client: TestClient) -> None:
     assert found.json() == []
 
 
+def test_download_returns_the_imported_original(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert response.status_code == 200
+    assert response.content == b"pump text"
+    assert response.headers["content-type"] == "text/plain"
+    assert response.headers["content-length"] == "9"
+    assert response.headers["content-disposition"] == 'attachment; filename="pump.txt"'
+
+
+def test_download_passes_a_chinese_file_name_as_filename_star(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(
+        client, project_id, "给水泵运行规程", "给水泵运行规程.pdf", b"%PDF-1.4 pump"
+    )
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert response.headers["content-type"] == "application/pdf"
+    # 文件名里 7 个汉字各换成 1 个下划线。
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="_______.pdf"; '
+        "filename*=UTF-8''%E7%BB%99%E6%B0%B4%E6%B3%B5%E8%BF%90%E8%A1%8C%E8%A7%84%E7%A8%8B.pdf"
+    )
+
+
+@pytest.mark.parametrize("filename", ["锅炉/规程.txt", "锅炉\\规程.txt"])
+def test_download_names_the_file_by_its_last_path_segment(
+    client: TestClient, filename: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "规程", filename, b"pump text")
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert response.headers["content-disposition"] == (
+        "attachment; filename=\"__.txt\"; filename*=UTF-8''%E8%A7%84%E7%A8%8B.txt"
+    )
+
+
+@pytest.mark.parametrize("filename", ["给水泵运行规程.pdf", "résumé.md", "annual 报告.pdf"])
+def test_download_file_name_decodes_back_to_the_imported_one(
+    client: TestClient, filename: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "规程", filename, b"pump text")
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    # 认 filename* 的客户端拿回原名，只认 filename 的客户端拿到全 ASCII 字符的退路。
+    disposition = Message()
+    disposition["Content-Disposition"] = response.headers["content-disposition"]
+    extended = [
+        value
+        for name, value in disposition.get_params(failobj=[], header="content-disposition")
+        if name == "filename" and isinstance(value, tuple)
+    ]
+    assert collapse_rfc2231_value(extended[0]) == filename
+    plain = disposition.get_filename()
+    assert plain is not None
+    assert plain.isascii()
+
+
+@pytest.mark.parametrize(
+    ("filename", "fallback", "encoded"),
+    [
+        ('a"b.txt', "a_b.txt", "a%22b.txt"),
+        ("a\x01b.txt", "a_b.txt", "a%01b.txt"),
+    ],
+)
+def test_download_keeps_the_header_well_formed_for_an_unsafe_file_name(
+    client: TestClient, filename: str, fallback: str, encoded: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported_raw(client, project_id, filename)
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{encoded}'
+    )
+
+
+def test_download_keeps_the_file_name_recorded_at_import(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(
+        client, project_id, "给水泵运行规程", "pump.txt", b"pump text", '{"年份": "2021"}'
+    )
+    renamed = client.patch(
+        f"/projects/{project_id}/literature/{imported['id']}", json={"name": "锅炉运行规程"}
+    )
+    assert renamed.status_code == 200
+
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert response.headers["content-disposition"] == 'attachment; filename="pump.txt"'
+
+
+def test_downloading_leaves_the_literature_unchanged(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(
+        client, project_id, "给水泵运行规程", "pump.txt", b"pump text", '{"年份": "2021"}'
+    )
+    base = f"/projects/{project_id}/literature/{imported['id']}"
+    before = client.get(base).json()
+
+    response = client.get(f"{base}/original")
+
+    assert response.status_code == 200
+    assert client.get(base).json() == before
+
+
+def test_same_named_literature_download_their_own_originals(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    first = _imported(client, project_id, "锅炉运行规程", "a.txt", b"first body")
+    second = _imported(client, project_id, "锅炉运行规程", "锅炉运行规程.md", b"second body")
+
+    downloaded = [
+        client.get(f"/projects/{project_id}/literature/{item['id']}/original")
+        for item in (first, second)
+    ]
+
+    assert [
+        (response.content, response.headers["content-type"]) for response in downloaded
+    ] == [(b"first body", "text/plain"), (b"second body", "text/markdown")]
+    assert [response.headers["content-disposition"] for response in downloaded] == [
+        'attachment; filename="a.txt"',
+        "attachment; filename=\"______.md\"; "
+        "filename*=UTF-8''%E9%94%85%E7%82%89%E8%BF%90%E8%A1%8C%E8%A7%84%E7%A8%8B.md",
+    ]
+
+
+def test_original_of_another_projects_literature_is_not_found(client: TestClient) -> None:
+    power_plant = _project(client, "电厂规程问答")
+    grid = _project(client, "电网检修记录")
+    grid_literature = _imported(client, grid, "线路巡视记录", "b.txt", b"b")
+    base = f"/projects/{power_plant}/literature/{grid_literature['id']}"
+
+    response = client.get(f"{base}/original")
+
+    assert response.status_code == 404
+    literature = client.get(base)
+    assert literature.status_code == 404
+    assert response.json()["detail"] == literature.json()["detail"] == (
+        f"literature {grid_literature['id']} was not found"
+    )
+    own = client.get(f"/projects/{grid}/literature/{grid_literature['id']}/original")
+    assert (own.status_code, own.content) == (200, b"b")
+
+
+def test_original_of_a_deleted_literature_is_not_found(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
+
+    deleted = client.delete(f"/projects/{project_id}/literature/{imported['id']}")
+    response = client.get(f"/projects/{project_id}/literature/{imported['id']}/original")
+
+    assert deleted.status_code == 204
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"literature {imported['id']} was not found"
+
+
+def test_original_routes_of_a_missing_project_are_not_found(client: TestClient) -> None:
+    missing = "00000000-0000-7000-8000-000000000001"
+
+    response = client.get(f"/projects/{missing}/literature/{missing}/original")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"project {missing} was not found"
+
+
+def test_original_of_a_non_uuid_id_is_rejected(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+
+    responses = [
+        client.get(
+            "/projects/not-a-uuid/literature/00000000-0000-7000-8000-000000000002/original"
+        ),
+        client.get(f"/projects/{project_id}/literature/not-a-uuid/original"),
+    ]
+
+    for response in responses:
+        assert response.status_code == 422
+        assert isinstance(response.json()["detail"], list)
+
+
+def test_missing_original_object_is_a_server_error(
+    client: TestClient, storage_root: Path, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
+    (storage_root / str(imported["original_id"])).unlink()
+
+    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(
+        f"/projects/{project_id}/literature/{imported['id']}/original"
+    )
+
+    assert response.status_code == 500
+
+
+def test_missing_original_record_is_a_server_error(
+    client: TestClient, storage_root: Path, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程", "pump.txt", b"pump text")
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "DELETE FROM file.stored_object WHERE id = %(id)s",
+            {"id": UUID(str(imported["original_id"]))},
+        )
+
+    response = _plain_client(database_url, LocalObjectStore(storage_root)).get(
+        f"/projects/{project_id}/literature/{imported['id']}/original"
+    )
+
+    assert response.status_code == 500
+
+
+def test_original_is_read_in_chunks_and_closed_afterwards(
+    client: TestClient, storage_root: Path, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    # 1 MiB，中间只有一个换行：按行读的话一次就会读到半份。
+    body = bytes(512 * 1024) + b"\n" + bytes(512 * 1024 - 1)
+    imported = _imported(client, project_id, "给水泵运行规程", "a.txt", body)
+    spy = _SpyStore(LocalObjectStore(storage_root))
+
+    response = _plain_client(database_url, spy).get(
+        f"/projects/{project_id}/literature/{imported['id']}/original"
+    )
+
+    assert (response.status_code, response.content) == (200, body)
+    (stream,) = spy.opened
+    assert len(stream.reads) > 1
+    assert 0 < max(stream.reads) <= 256 * 1024
+    assert stream.closed
+
+
 def _project(client: TestClient, name: str) -> str:
     created = client.post("/projects", json={"name": name})
     assert created.status_code == 201
@@ -642,6 +890,83 @@ def _import(
         data={"name": name, "metadata": metadata},
         files={"original": (filename, body, "application/octet-stream")},
     )
+
+
+def _imported_raw(
+    client: TestClient, project_id: str, filename: str
+) -> dict[str, object]:
+    """照 curl 和浏览器的做法自己拼 multipart，文件名原样放进引号里。
+
+    测试客户端会把引号转成 %22、把控制字符转成 %XX，存不下这样的文件名。
+    """
+    boundary = "original-boundary"
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="name"\r\n\r\n'
+        "规程\r\n"
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="original"; filename="{filename}"\r\n'
+        "Content-Type: text/plain\r\n\r\n"
+        "pump text\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+    response = client.post(
+        f"/projects/{project_id}/literature",
+        content=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _plain_client(database_url: str, store: ObjectStore) -> TestClient:
+    """不把服务端的异常直接抛出来的客户端。断言 500 要用它，夹具 client 会把异常抛出来。"""
+    return TestClient(create_app(database_url, store), raise_server_exceptions=False)
+
+
+class _SpyStream(io.RawIOBase):
+    """包住真实的流，记下每次 read 要了多少字节。只让按块 read：按行迭代对文件来说不是分块。"""
+
+    def __init__(self, stream: BinaryIO) -> None:
+        super().__init__()
+        self._stream = stream
+        self.reads: list[int] = []
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1, /) -> bytes:
+        self.reads.append(size)
+        return self._stream.read(size)
+
+    def readline(self, size: int = -1, /) -> bytes:
+        raise io.UnsupportedOperation("取原件要按块 read，不能按行迭代")
+
+    def close(self) -> None:
+        self._stream.close()
+        super().close()
+
+
+class _SpyStore:
+    """包住真实的对象存储，记下接口从 open 这个端口拿到的流。"""
+
+    def __init__(self, store: ObjectStore) -> None:
+        self._store = store
+        self.opened: list[_SpyStream] = []
+
+    def put(self, storage_key: str, body: bytes) -> None:
+        self._store.put(storage_key, body)
+
+    def get(self, storage_key: str) -> bytes:
+        return self._store.get(storage_key)
+
+    def open(self, storage_key: str) -> BinaryIO:
+        stream = _SpyStream(self._store.open(storage_key))
+        self.opened.append(stream)
+        return cast(BinaryIO, stream)
+
+    def delete(self, storage_key: str) -> None:
+        self._store.delete(storage_key)
 
 
 def _stored_originals(database_url: str) -> int:

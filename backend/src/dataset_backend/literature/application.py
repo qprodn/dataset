@@ -1,9 +1,11 @@
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 from uuid import UUID, uuid7
 
 from dataset_backend.file.application import FileService
+from dataset_backend.file.domain import StoredObject
 from dataset_backend.literature.domain import (
     Literature,
     LiteratureChange,
@@ -82,6 +84,13 @@ class LiteratureService:
         if literature is None:
             raise LiteratureNotFound(literature_id)
         return literature
+
+    def open_original(
+        self, project_id: UUID, literature_id: UUID
+    ) -> tuple[StoredObject, BinaryIO]:
+        literature = self.get(project_id, literature_id)
+        stored = self._files.get(literature.original_id)
+        return stored, self._files.open(literature.original_id)
 
     def update(
         self, project_id: UUID, literature_id: UUID, change: LiteratureChange

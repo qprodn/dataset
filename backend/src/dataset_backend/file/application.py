@@ -1,5 +1,6 @@
 import hashlib
 from datetime import UTC, datetime
+from typing import BinaryIO
 from uuid import UUID, uuid7
 
 from dataset_backend.file.domain import ObjectNotFound, ObjectRepository, ObjectStore, StoredObject
@@ -40,6 +41,12 @@ class FileService:
         if stored is None:
             raise ObjectNotFound(object_id)
         return self._store.get(stored.storage_key)
+
+    def open(self, object_id: UUID) -> BinaryIO:
+        stored = self._repository.get(object_id)
+        if stored is None:
+            raise ObjectNotFound(object_id)
+        return self._store.open(stored.storage_key)
 
     def delete(self, object_id: UUID) -> None:
         stored = self._repository.get(object_id)
