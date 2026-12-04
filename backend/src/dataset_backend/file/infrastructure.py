@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 from uuid import UUID
 
 import psycopg
@@ -22,6 +23,12 @@ class LocalObjectStore:
         if not path.is_file():
             raise ObjectNotFound(UUID(storage_key))
         return path.read_bytes()
+
+    def open(self, storage_key: str) -> BinaryIO:
+        path = self._path(storage_key)
+        if not path.is_file():
+            raise ObjectNotFound(UUID(storage_key))
+        return path.open("rb")
 
     def delete(self, storage_key: str) -> None:
         self._path(storage_key).unlink(missing_ok=True)

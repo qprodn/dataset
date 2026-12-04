@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import BinaryIO, Protocol
 from uuid import UUID
 
 
@@ -33,5 +33,7 @@ class ObjectStore(Protocol):
     def put(self, storage_key: str, body: bytes) -> None: ...
 
     def get(self, storage_key: str) -> bytes: ...
+
+    def open(self, storage_key: str) -> BinaryIO: ...
 
     def delete(self, storage_key: str) -> None: ...
