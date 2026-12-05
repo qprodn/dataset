@@ -1,6 +1,6 @@
 # 文本块上传
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## 问题
 
