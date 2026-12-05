@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dataset_backend.errors import (
     INVALID_ID,
+    INVALID_PAGINATION,
     NOT_FOUND,
     PROJECT_NOT_FOUND,
     ErrorResponse,
@@ -28,6 +29,11 @@ from dataset_backend.literature.domain import (
     require_metadata,
 )
 from dataset_backend.names import InvalidName, require_name
+from dataset_backend.pagination import (
+    InvalidPagination,
+    PagedResponse,
+    page_params,
+)
 from dataset_backend.project.domain import ProjectNotFound
 
 ProjectId = Annotated[UUID, Path(description="文献所属项目的编号。")]
@@ -118,6 +124,10 @@ class LiteratureResponse(BaseModel):
             examples=["2026-12-04T09:30:00.000001+00:00"],
         ),
     ]
+
+
+class LiteratureListResponse(PagedResponse[LiteratureResponse]):
+    """文献检索的分页响应。"""
 
 
 _IMPORT_INVALID: Responses = {
@@ -260,8 +270,8 @@ def literature_router(service: LiteratureService) -> APIRouter:
     @router.get(
         "/{project_id}/literature",
         summary="检索项目里的原始文献",
-        response_description="符合条件的文献，按导入时间倒序，新的在前；没有符合条件的就是空数组。",
-        responses=PROJECT_NOT_FOUND | _SEARCH_INVALID,
+        response_description="这一页符合条件的文献，按 id 倒序，新的在前；带命中的总条数和页码。",
+        responses=PROJECT_NOT_FOUND | _SEARCH_INVALID | INVALID_PAGINATION,
     )
     def list_literature(
         project_id: ProjectId,
@@ -293,11 +303,21 @@ def literature_router(service: LiteratureService) -> APIRouter:
                 examples=["来源"],
             ),
         ] = [],
-    ) -> list[LiteratureResponse]:
+        page: Annotated[
+            int | None,
+            Query(description="页码，从 1 开始。不带就是第 1 页。"),
+        ] = None,
+        page_size: Annotated[
+            int | None,
+            Query(description="每页几条。不带就是 20，最大 100。"),
+        ] = None,
+    ) -> LiteratureListResponse:
         """在一个项目里检索原始文献：按文献名称和这篇文献当前的文献 metadata 找。
 
-        三个条件可以任意组合，同时给出时要全部满足。结果按导入时间倒序，新的在前。
-        项目不存在返回 404；项目里没有符合条件的文献返回空数组。
+        三个条件可以任意组合，同时给出时要全部满足。结果按 id 倒序，新的在前
+        （id 是 uuid7，前缀带毫秒时间戳；分页的约定见总述）。
+        `total` 是满足检索条件的总条数，不分页；`page` 超出总页数不报错，`items` 是空数组。
+        项目不存在返回 404；没有符合条件的文献时 `items` 是空数组、`total` 是 0。
 
         - `name`：名称里包含这段文字就算命中，区分大小写。`%` 和 `_` 按字面匹配，不当通配符。
         - `metadata_key` 和 `metadata_value`：一对就是一条「这个键的值正好是这个」的条件，精确匹配，匹配时不去掉首尾空白。
@@ -305,7 +325,8 @@ def literature_router(service: LiteratureService) -> APIRouter:
           两个参数的个数必须相等；每一对要么都填，要么都空（都空的这对不算条件），只填一半就不合规。
         - `metadata_has`：文献 metadata 里有这些键，值不限。空白的忽略。
 
-        检索条件不合规返回 422，`detail` 是 `metadata key and value must both be set`。
+        检索条件不合规返回 422，`detail` 是 `metadata key and value must both be set`；
+        分页参数越界也返回 422，`detail` 见总述。
 
         例：找的是名称里含「规程」、`年份` 的值是 `2021`、并且记了 `来源` 这个键的文献。
 
@@ -315,12 +336,20 @@ def literature_router(service: LiteratureService) -> APIRouter:
         """
         try:
             query = literature_query(name, metadata_key, metadata_value, metadata_has)
-            literature = service.list(project_id, query)
+            params = page_params(page, page_size)
+            result = service.list(project_id, query, params)
         except InvalidLiteratureQuery as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except InvalidPagination as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        return [_json(item) for item in literature]
+        return LiteratureListResponse(
+            items=[_json(item) for item in result.items],
+            total=result.total,
+            page=params.page,
+            page_size=params.page_size,
+        )
 
     @router.get(
         "/{project_id}/literature/{literature_id}",

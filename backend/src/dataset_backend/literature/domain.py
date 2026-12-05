@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from dataset_backend.pagination import PageParams, PageResult
+
 
 class LiteratureNotFound(Exception):
     def __init__(self, literature_id: UUID) -> None:
@@ -62,7 +64,9 @@ class LiteratureRepository(Protocol):
 
     def get(self, project_id: UUID, literature_id: UUID) -> Literature | None: ...
 
-    def list(self, project_id: UUID, query: LiteratureQuery) -> list[Literature]: ...
+    def list(
+        self, project_id: UUID, query: LiteratureQuery, params: PageParams
+    ) -> PageResult[Literature]: ...
 
     def save(self, literature: Literature) -> None: ...
 

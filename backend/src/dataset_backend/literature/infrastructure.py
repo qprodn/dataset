@@ -14,6 +14,7 @@ from dataset_backend.metadata.infrastructure import (
     load_many_entries,
     replace_entries,
 )
+from dataset_backend.pagination import PageParams, PageResult
 
 
 def _name_pattern(name: str | None) -> str | None:
@@ -21,6 +22,38 @@ def _name_pattern(name: str | None) -> str | None:
         return None
     escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+# 列表和 COUNT 共用同一段筛选，保证 total 数的确实是列表筛出来的那批。
+_MATCH_WHERE = """
+WHERE project_id = %(project_id)s
+AND (
+    %(name_pattern)s::text IS NULL
+    OR name LIKE %(name_pattern)s ESCAPE '\\'
+)
+AND NOT EXISTS (
+    SELECT 1
+    FROM unnest(%(match_keys)s::text[], %(match_values)s::text[])
+        AS wanted(entry_key, entry_value)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM metadata.entry entry
+        WHERE entry.owner_type = 'literature'
+          AND entry.owner_id = literature.literature.id
+          AND entry.key = wanted.entry_key
+          AND entry.value = wanted.entry_value
+    )
+)
+AND NOT EXISTS (
+    SELECT 1
+    FROM unnest(%(has_keys)s::text[]) AS wanted(entry_key)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM metadata.entry entry
+        WHERE entry.owner_type = 'literature'
+          AND entry.owner_id = literature.literature.id
+          AND entry.key = wanted.entry_key
+    )
+)
+"""
 
 
 class PostgresLiteratureRepository:
@@ -57,53 +90,43 @@ class PostgresLiteratureRepository:
             metadata = load_entries(connection, _owner(literature_id))
         return self._literature(row, metadata)
 
-    def list(self, project_id: UUID, query: LiteratureQuery) -> list[Literature]:
+    def list(
+        self, project_id: UUID, query: LiteratureQuery, params: PageParams
+    ) -> PageResult[Literature]:
+        filters = {
+            "project_id": project_id,
+            "name_pattern": _name_pattern(query.name),
+            "match_keys": [match.key for match in query.matches],
+            "match_values": [match.value for match in query.matches],
+            "has_keys": list(query.has_keys),
+        }
         with self._connect() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT id, project_id, name, original_id, created_at, updated_at
                 FROM literature.literature
-                WHERE project_id = %(project_id)s
-                AND (
-                    %(name_pattern)s::text IS NULL
-                    OR name LIKE %(name_pattern)s ESCAPE '\\'
-                )
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM unnest(%(match_keys)s::text[], %(match_values)s::text[])
-                        AS wanted(entry_key, entry_value)
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM metadata.entry entry
-                        WHERE entry.owner_type = 'literature'
-                          AND entry.owner_id = literature.literature.id
-                          AND entry.key = wanted.entry_key
-                          AND entry.value = wanted.entry_value
-                    )
-                )
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM unnest(%(has_keys)s::text[]) AS wanted(entry_key)
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM metadata.entry entry
-                        WHERE entry.owner_type = 'literature'
-                          AND entry.owner_id = literature.literature.id
-                          AND entry.key = wanted.entry_key
-                    )
-                )
-                ORDER BY created_at DESC, id DESC
+                {_MATCH_WHERE}
+                ORDER BY id DESC
+                LIMIT %(limit)s OFFSET %(offset)s
                 """,
-                {
-                    "project_id": project_id,
-                    "name_pattern": _name_pattern(query.name),
-                    "match_keys": [match.key for match in query.matches],
-                    "match_values": [match.value for match in query.matches],
-                    "has_keys": list(query.has_keys),
-                },
+                filters | {"limit": params.limit, "offset": params.offset},
             ).fetchall()
+            counted = connection.execute(
+                f"""
+                SELECT count(*) AS total
+                FROM literature.literature
+                {_MATCH_WHERE}
+                """,
+                filters,
+            ).fetchone()
             entries = load_many_entries(
                 connection, LITERATURE, [row["id"] for row in rows]
             )
-        return [self._literature(row, entries.get(row["id"], {})) for row in rows]
+        total = 0 if counted is None else counted["total"]
+        return PageResult(
+            items=[self._literature(row, entries.get(row["id"], {})) for row in rows],
+            total=total,
+        )
 
     def save(self, literature: Literature) -> None:
         with psycopg.connect(self._database_url) as connection:

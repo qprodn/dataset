@@ -16,6 +16,7 @@ from dataset_backend.literature.domain import (
     require_metadata,
 )
 from dataset_backend.names import require_name
+from dataset_backend.pagination import PageParams, PageResult
 from dataset_backend.project.application import ProjectService
 
 ORIGINAL_MEDIA_TYPES = {
@@ -74,9 +75,11 @@ class LiteratureService:
             raise
         return literature
 
-    def list(self, project_id: UUID, query: LiteratureQuery) -> list[Literature]:
+    def list(
+        self, project_id: UUID, query: LiteratureQuery, params: PageParams
+    ) -> PageResult[Literature]:
         self._projects.get(project_id)
-        return self._repository.list(project_id, query)
+        return self._repository.list(project_id, query, params)
 
     def get(self, project_id: UUID, literature_id: UUID) -> Literature:
         self._projects.get(project_id)

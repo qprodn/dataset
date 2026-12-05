@@ -37,19 +37,24 @@ def test_import_makes_the_literature_listed_in_the_project(client: TestClient) -
 
     listed = client.get(f"/projects/{project_id}/literature")
     assert listed.status_code == 200
-    assert listed.json() == [body]
+    page = listed.json()
+    assert page["items"] == [body]
+    assert page["total"] == 1
 
 
 def test_list_shows_newest_first(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     first = _imported(client, project_id, "锅炉运行规程", "a.txt", b"a")
+    time.sleep(0.002)  # uuid7 的时间戳是毫秒级，隔开保证后导入的 id 一定更大
     second = _imported(client, project_id, "给水泵运行规程", "b.txt", b"b")
 
     listed = client.get(f"/projects/{project_id}/literature")
 
     assert listed.status_code == 200
-    assert [item["id"] for item in listed.json()] == [second["id"], first["id"]]
-    assert [item["name"] for item in listed.json()] == ["给水泵运行规程", "锅炉运行规程"]
+    items = listed.json()["items"]
+    assert [item["id"] for item in items] == [second["id"], first["id"]]
+    assert [item["name"] for item in items] == ["给水泵运行规程", "锅炉运行规程"]
+    assert listed.json()["total"] == 2
 
 
 def test_each_project_lists_only_its_own_literature(client: TestClient) -> None:
@@ -59,10 +64,10 @@ def test_each_project_lists_only_its_own_literature(client: TestClient) -> None:
     _imported(client, grid, "线路巡视记录", "b.txt", b"b")
 
     power_plant_list = client.get(f"/projects/{power_plant}/literature").json()
-    assert [item["id"] for item in power_plant_list] == [pump["id"]]
+    assert [item["id"] for item in power_plant_list["items"]] == [pump["id"]]
 
     grid_list = client.get(f"/projects/{grid}/literature").json()
-    assert [item["name"] for item in grid_list] == ["线路巡视记录"]
+    assert [item["name"] for item in grid_list["items"]] == ["线路巡视记录"]
 
 
 def test_project_without_literature_lists_nothing(client: TestClient) -> None:
@@ -73,7 +78,7 @@ def test_project_without_literature_lists_nothing(client: TestClient) -> None:
     listed = client.get(f"/projects/{project_id}/literature")
 
     assert listed.status_code == 200
-    assert listed.json() == []
+    assert listed.json()["items"] == []
 
 
 def test_import_into_a_missing_project_is_not_found(
@@ -126,7 +131,7 @@ def test_rejects_other_original_types(client: TestClient, database_url: str) -> 
 
     assert response.status_code == 422
     assert response.json()["detail"] == "original type is not accepted"
-    assert client.get(f"/projects/{project_id}/literature").json() == []
+    assert client.get(f"/projects/{project_id}/literature").json()["items"] == []
     assert _stored_originals(database_url) == 0
 
 
@@ -184,7 +189,7 @@ def test_rejects_metadata_that_is_not_string_pairs(
 
     assert response.status_code == 422
     assert response.json()["detail"] == detail
-    assert client.get(f"/projects/{project_id}/literature").json() == []
+    assert client.get(f"/projects/{project_id}/literature").json()["items"] == []
 
 
 def test_rejects_a_blank_name(client: TestClient, database_url: str) -> None:
@@ -194,7 +199,7 @@ def test_rejects_a_blank_name(client: TestClient, database_url: str) -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"] == "name is required"
-    assert client.get(f"/projects/{project_id}/literature").json() == []
+    assert client.get(f"/projects/{project_id}/literature").json()["items"] == []
     assert _stored_originals(database_url) == 0
 
 
@@ -205,18 +210,20 @@ def test_strips_the_name(client: TestClient) -> None:
 
     assert imported["name"] == "给水泵运行规程"
     listed = client.get(f"/projects/{project_id}/literature").json()
-    assert [item["name"] for item in listed] == ["给水泵运行规程"]
+    assert [item["name"] for item in listed["items"]] == ["给水泵运行规程"]
 
 
 def test_duplicate_names_are_separate_literature(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     first = _imported(client, project_id, "锅炉运行规程", "a.txt", b"a")
+    time.sleep(0.002)  # 同上：隔开毫秒
     second = _imported(client, project_id, "锅炉运行规程", "b.txt", b"b")
 
     listed = client.get(f"/projects/{project_id}/literature")
 
-    assert [item["id"] for item in listed.json()] == [second["id"], first["id"]]
-    assert [item["name"] for item in listed.json()] == ["锅炉运行规程", "锅炉运行规程"]
+    items = listed.json()["items"]
+    assert [item["id"] for item in items] == [second["id"], first["id"]]
+    assert [item["name"] for item in items] == ["锅炉运行规程", "锅炉运行规程"]
 
 
 def test_project_list_counts_each_projects_literature(client: TestClient) -> None:
@@ -361,7 +368,7 @@ def test_delete_removes_the_literature_and_its_original(
 
     assert deleted.status_code == 204
     assert client.get(f"/projects/{project_id}/literature/{imported['id']}").status_code == 404
-    assert client.get(f"/projects/{project_id}/literature").json() == []
+    assert client.get(f"/projects/{project_id}/literature").json()["items"] == []
     with pytest.raises(ObjectNotFound):
         file_service.read(original_id)
 
@@ -395,9 +402,11 @@ def test_search_matches_name_substring_and_exact_metadata(client: TestClient) ->
         client, project_id, "给水泵运行规程", "other.pdf", b"pump",
         '{"年份": "2021", "来源": "电厂"}',
     )
+    time.sleep(0.002)  # uuid7 的时间戳是毫秒级，隔开保证导入顺序就是 id 顺序
     _imported(
         client, project_id, "给水泵检修", "给水泵运行规程.pdf", b"repair", '{"年份": "2021"}'
     )
+    time.sleep(0.002)
     _imported(
         client, project_id, "锅炉运行规程", "boiler.txt", b"boiler",
         '{"来源": "电厂", "年份": "2020"}',
@@ -405,22 +414,33 @@ def test_search_matches_name_substring_and_exact_metadata(client: TestClient) ->
 
     by_name = client.get(_base(project_id), params={"name": "给水泵"})
     assert by_name.status_code == 200
-    assert [item["name"] for item in by_name.json()] == ["给水泵检修", "给水泵运行规程"]
+    assert [item["name"] for item in by_name.json()["items"]] == [
+        "给水泵检修",
+        "给水泵运行规程",
+    ]
+    assert by_name.json()["total"] == 2
 
     by_year = client.get(
         _base(project_id), params={"metadata_key": "年份", "metadata_value": "2021"}
     )
-    assert [item["name"] for item in by_year.json()] == ["给水泵检修", "给水泵运行规程"]
+    assert [item["name"] for item in by_year.json()["items"]] == [
+        "给水泵检修",
+        "给水泵运行规程",
+    ]
 
     both = client.get(
         _base(project_id),
         params={"name": "规程", "metadata_key": "来源", "metadata_value": "电厂"},
     )
-    assert [item["name"] for item in both.json()] == ["锅炉运行规程", "给水泵运行规程"]
+    assert [item["name"] for item in both.json()["items"]] == [
+        "锅炉运行规程",
+        "给水泵运行规程",
+    ]
 
     filename_only = client.get(_base(project_id), params={"name": "other"})
     assert filename_only.status_code == 200
-    assert filename_only.json() == []
+    assert filename_only.json()["items"] == []
+    assert filename_only.json()["total"] == 0
 
 
 def test_search_stays_inside_the_project(client: TestClient) -> None:
@@ -435,8 +455,8 @@ def test_search_stays_inside_the_project(client: TestClient) -> None:
     )
     everything = client.get(_base(power_plant))
 
-    assert [item["name"] for item in found.json()] == ["给水泵运行规程"]
-    assert [item["name"] for item in everything.json()] == ["给水泵运行规程"]
+    assert [item["name"] for item in found.json()["items"]] == ["给水泵运行规程"]
+    assert [item["name"] for item in everything.json()["items"]] == ["给水泵运行规程"]
 
 
 def test_searching_a_missing_project_is_not_found(client: TestClient) -> None:
@@ -465,22 +485,26 @@ def test_search_requires_every_metadata_condition(client: TestClient) -> None:
     )
 
     assert found.status_code == 200
-    assert [item["name"] for item in found.json()] == ["甲"]
+    assert [item["name"] for item in found.json()["items"]] == ["甲"]
 
 
 def test_name_query_strips_ends_and_keeps_inner_space(client: TestClient) -> None:
     project_id = _project(client, "电厂规程问答")
     _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+    time.sleep(0.002)  # 同上：隔开毫秒
     _imported(client, project_id, "给水 泵", "b.txt", b"b")
 
     stripped = client.get(_base(project_id), params={"name": "  给水泵  "})
-    assert [item["name"] for item in stripped.json()] == ["给水泵运行规程"]
+    assert [item["name"] for item in stripped.json()["items"]] == ["给水泵运行规程"]
 
     inner = client.get(_base(project_id), params={"name": "给水 泵"})
-    assert [item["name"] for item in inner.json()] == ["给水 泵"]
+    assert [item["name"] for item in inner.json()["items"]] == ["给水 泵"]
 
     blank = client.get(_base(project_id), params={"name": "   "})
-    assert [item["name"] for item in blank.json()] == ["给水 泵", "给水泵运行规程"]
+    assert [item["name"] for item in blank.json()["items"]] == [
+        "给水 泵",
+        "给水泵运行规程",
+    ]
 
 
 def test_name_query_treats_like_wildcards_as_literal(client: TestClient) -> None:
@@ -491,13 +515,13 @@ def test_name_query_treats_like_wildcards_as_literal(client: TestClient) -> None
     _imported(client, project_id, r"路径\规程", "d.txt", b"d")
 
     percent = client.get(_base(project_id), params={"name": "%"})
-    assert [item["name"] for item in percent.json()] == ["100%负荷"]
+    assert [item["name"] for item in percent.json()["items"]] == ["100%负荷"]
 
     underscore = client.get(_base(project_id), params={"name": "_"})
-    assert [item["name"] for item in underscore.json()] == ["运_规程"]
+    assert [item["name"] for item in underscore.json()["items"]] == ["运_规程"]
 
     slash = client.get(_base(project_id), params={"name": "\\"})
-    assert [item["name"] for item in slash.json()] == ["路径\\规程"]
+    assert [item["name"] for item in slash.json()["items"]] == ["路径\\规程"]
 
 
 def test_metadata_match_keeps_surrounding_space(client: TestClient) -> None:
@@ -508,19 +532,19 @@ def test_metadata_match_keeps_surrounding_space(client: TestClient) -> None:
     exact = client.get(
         _base(project_id), params={"metadata_key": "年份", "metadata_value": "2021"}
     )
-    assert [item["name"] for item in exact.json()] == ["乙"]
+    assert [item["name"] for item in exact.json()["items"]] == ["乙"]
 
     spaced = client.get(
         _base(project_id),
         params={"metadata_key": "年份", "metadata_value": "2021 "},
     )
-    assert [item["name"] for item in spaced.json()] == ["甲"]
+    assert [item["name"] for item in spaced.json()["items"]] == ["甲"]
 
     spaced_key = client.get(
         _base(project_id),
         params={"metadata_key": "年份 ", "metadata_value": "2021"},
     )
-    assert spaced_key.json() == []
+    assert spaced_key.json()["items"] == []
 
 
 def test_search_matches_literature_that_has_a_metadata_key(client: TestClient) -> None:
@@ -531,7 +555,7 @@ def test_search_matches_literature_that_has_a_metadata_key(client: TestClient) -
     found = client.get(_base(project_id), params={"metadata_has": "密级"})
 
     assert found.status_code == 200
-    assert [item["name"] for item in found.json()] == ["甲"]
+    assert [item["name"] for item in found.json()["items"]] == ["甲"]
 
 
 def test_search_combines_name_and_every_metadata_condition(client: TestClient) -> None:
@@ -565,7 +589,7 @@ def test_search_combines_name_and_every_metadata_condition(client: TestClient) -
     )
 
     assert found.status_code == 200
-    assert [item["name"] for item in found.json()] == ["给水泵运行规程"]
+    assert [item["name"] for item in found.json()["items"]] == ["给水泵运行规程"]
 
 
 def test_unequal_metadata_key_and_value_counts_are_rejected(client: TestClient) -> None:
@@ -588,7 +612,7 @@ def test_blank_metadata_query_lists_everything(client: TestClient) -> None:
         _base(project_id), params={"metadata_key": "  ", "metadata_value": " "}
     )
     assert listed.status_code == 200
-    assert [item["name"] for item in listed.json()] == ["给水泵运行规程"]
+    assert [item["name"] for item in listed.json()["items"]] == ["给水泵运行规程"]
 
 
 def test_half_metadata_query_is_rejected(client: TestClient) -> None:
@@ -614,7 +638,71 @@ def test_search_with_no_match_is_an_empty_list(client: TestClient) -> None:
     _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
     found = client.get(_base(project_id), params={"name": "锅炉"})
     assert found.status_code == 200
-    assert found.json() == []
+    assert found.json()["items"] == []
+
+
+def test_search_is_paginated(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    created = []
+    for index in range(25):
+        created.append(
+            _imported(client, project_id, f"翻页规程{index}", "a.txt", b"a")["id"]
+        )
+        time.sleep(0.002)  # 隔开毫秒，id 顺序就是导入顺序
+
+    first = client.get(_base(project_id))
+    second = client.get(_base(project_id), params={"page": 2})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["total"] == 25
+    assert len(first.json()["items"]) == 20
+    assert len(second.json()["items"]) == 5
+    paged = [item["id"] for item in first.json()["items"] + second.json()["items"]]
+    assert paged == list(reversed(created))
+
+
+def test_search_total_counts_only_the_matches(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a", '{"年份": "2021"}')
+    _imported(client, project_id, "锅炉运行规程", "b.txt", b"b", '{"年份": "2020"}')
+
+    found = client.get(
+        _base(project_id), params={"metadata_key": "年份", "metadata_value": "2021"}
+    )
+
+    assert found.status_code == 200
+    assert found.json()["total"] == 1
+    assert [item["name"] for item in found.json()["items"]] == ["给水泵运行规程"]
+
+
+def test_search_page_beyond_the_end_is_empty(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+
+    listed = client.get(_base(project_id), params={"page": 2})
+
+    assert listed.status_code == 200
+    assert listed.json()["items"] == []
+    assert listed.json()["total"] == 1
+
+
+def test_search_rejects_invalid_pagination(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    _imported(client, project_id, "给水泵运行规程", "a.txt", b"a")
+
+    for params in ({"page": 0}, {"page_size": 0}, {"page_size": 101}):
+        rejected = client.get(_base(project_id), params=params)
+        assert rejected.status_code == 422
+
+    assert (
+        client.get(_base(project_id), params={"page": 0}).json()["detail"]
+        == "page must be at least 1"
+    )
+    assert (
+        client.get(_base(project_id), params={"page_size": 101}).json()["detail"]
+        == "page_size must be between 1 and 100"
+    )
 
 
 def test_download_returns_the_imported_original(client: TestClient) -> None:
