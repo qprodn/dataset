@@ -124,6 +124,10 @@ export function apiUrl(path: string): string {
   return `${BASE_PATH}/api${path}`
 }
 
+export function literatureOriginalUrl(projectId: string, literatureId: string): string {
+  return apiUrl(`/projects/${projectId}/literature/${literatureId}/original`)
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
