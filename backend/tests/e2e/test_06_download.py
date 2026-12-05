@@ -89,6 +89,20 @@ def test_download_keeps_the_file_name_recorded_at_import(case: Case, workspace: 
     assert response.content == _BODY
 
 
+def test_download_names_the_file_by_its_last_path_segment(
+    case: Case, workspace: Workspace
+) -> None:
+    imported = case.imported(case.name(), "锅炉/规程.txt", _BODY)
+
+    response = _download(workspace, imported["id"], len(_BODY))
+
+    assert response.status_code == 200, describe(response)
+    assert response.content == _BODY
+    disposition = response.headers["content-disposition"]
+    assert _extended_filename(disposition) == "规程.txt"
+    assert "锅炉" not in disposition
+
+
 def test_download_after_delete_is_not_found(case: Case, workspace: Workspace) -> None:
     imported = case.imported(case.name(), "a.txt", _BODY)
     workspace.deleted(imported["id"])

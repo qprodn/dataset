@@ -34,7 +34,7 @@ class OriginalRecord:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """三张表的行数和桶里的对象数，被拒绝的请求前后要一样。"""
+    """一个项目在库里的行数和它在桶里的对象数，被拒绝的请求前后要一样。"""
 
     literature: int
     metadata_entries: int
@@ -116,20 +116,49 @@ class Storage:
         """原件记录里的全部存储键。"""
         return {row[0] for row in self._select("SELECT storage_key FROM file.stored_object")}
 
-    def snapshot(self) -> Snapshot:
+    def snapshot(self, project_id: str) -> Snapshot:
+        """这个项目在库里的行数和它在桶里的对象数，被拒绝的请求前后要一样。
+
+        只看这个项目：线上可能有别的客户端在往别的项目里导入，全局计数会跟着变。
+        对象也按这个项目的原件记录算；全局孤儿由收尾用例核对。
+        """
         (counts,) = self._select(
             """
             SELECT
-                (SELECT count(*) FROM literature.literature),
-                (SELECT count(*) FROM metadata.entry),
-                (SELECT count(*) FROM file.stored_object)
-            """
+                (SELECT count(*) FROM literature.literature
+                 WHERE project_id = %(project_id)s::uuid),
+                (SELECT count(*) FROM metadata.entry
+                 WHERE owner_type = 'literature'
+                   AND owner_id IN (
+                       SELECT id FROM literature.literature
+                       WHERE project_id = %(project_id)s::uuid
+                   )),
+                (SELECT count(*) FROM file.stored_object
+                 WHERE id IN (
+                     SELECT original_id FROM literature.literature
+                     WHERE project_id = %(project_id)s::uuid
+                 ))
+            """,
+            project_id=project_id,
         )
+        storage_keys = {
+            row[0]
+            for row in self._select(
+                """
+                SELECT stored.storage_key
+                FROM file.stored_object AS stored
+                JOIN literature.literature AS literature
+                  ON literature.original_id = stored.id
+                WHERE literature.project_id = %(project_id)s::uuid
+                """,
+                project_id=project_id,
+            )
+        }
         return Snapshot(
             literature=counts[0],
             metadata_entries=counts[1],
             originals=counts[2],
-            objects=len(self.bucket_keys()),
+            objects=len(storage_keys & self.bucket_keys()),
         )
 
     def bucket_keys(self) -> set[str]:

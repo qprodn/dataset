@@ -48,6 +48,23 @@ def api(e2e_config: E2EConfig) -> Iterator[Api]:
         client.close()
 
 
+@pytest.fixture(scope="session")
+def another_project_id(workspace: Workspace) -> str:
+    """另一个真实项目的编号，只用来核对「别的项目里的文献当作不存在」。
+
+    测试不往这个项目里写任何东西；线上只有「测试项目」一个项目时跳过。
+    """
+    projects = items_on_all_pages(workspace.api, "/projects")
+    others = [
+        project["id"] for project in projects if project["id"] != workspace.project_id
+    ]
+    if not others:
+        pytest.skip(
+            "线上只有「测试项目」一个项目，没有另一个真实项目可以用来核对跨项目访问。"
+        )
+    return others[0]
+
+
 @pytest.fixture(scope="session", autouse=True)
 def workspace(request: pytest.FixtureRequest, api: Api) -> Workspace:
     """找到测试项目，清掉上次留下的测试文献，记下运行开始时的篇数。"""

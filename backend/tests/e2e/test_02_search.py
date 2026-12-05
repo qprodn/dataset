@@ -55,3 +55,72 @@ def test_search_combines_name_metadata_and_key(case: Case, workspace: Workspace)
     found = workspace.search(name=tag, metadata=[("批次", tag)], has=[key])
 
     assert ids(found["items"]) == [match["id"]]
+
+
+def test_search_name_strips_surrounding_space_and_ignores_a_blank_condition(
+    case: Case, workspace: Workspace
+) -> None:
+    tag = case.name()
+    first = case.imported(case.name("alpha"), "a.txt", b"a", {"批次": tag})
+    second = case.imported(case.name("beta"), "b.txt", b"b", {"批次": tag})
+
+    spaced = workspace.search(
+        name=f"  {case.name('alpha')}  ", metadata=[("批次", tag)]
+    )
+    blank = workspace.search(name="   ", metadata=[("批次", tag)])
+
+    assert ids(spaced["items"]) == [first["id"]]
+    assert ids(blank["items"]) == [second["id"], first["id"]]
+
+
+def test_search_treats_percent_and_underscore_as_literals(
+    case: Case, workspace: Workspace
+) -> None:
+    tag = case.name()
+    # 公共前缀里不能有 _ 或 %，否则四篇都会命中字面检索，看不出区分。
+    prefix = workspace.name("literal")
+    percent = case.imported(f"{prefix}-100%-pump", "a.txt", b"a", {"批次": tag})
+    case.imported(f"{prefix}-100x-pump", "b.txt", b"b", {"批次": tag})
+    underscore = case.imported(f"{prefix}-a_b", "c.txt", b"c", {"批次": tag})
+    case.imported(f"{prefix}-axb", "d.txt", b"d", {"批次": tag})
+
+    found_percent = workspace.search(name="%", metadata=[("批次", tag)])
+    found_underscore = workspace.search(name="_", metadata=[("批次", tag)])
+
+    assert ids(found_percent["items"]) == [percent["id"]]
+    assert ids(found_underscore["items"]) == [underscore["id"]]
+
+
+def test_search_keeps_space_in_metadata_values(
+    case: Case, workspace: Workspace
+) -> None:
+    tag = case.name()
+    key = f"来源-{tag}"
+    spaced = case.imported(case.name("spaced"), "a.txt", b"a", {key: " 电厂 "})
+    plain = case.imported(case.name("plain"), "b.txt", b"b", {key: "电厂"})
+
+    found_spaced = workspace.search(metadata=[(key, " 电厂 ")])
+    found_plain = workspace.search(metadata=[(key, "电厂")])
+
+    assert ids(found_spaced["items"]) == [spaced["id"]]
+    assert ids(found_plain["items"]) == [plain["id"]]
+
+
+def test_search_ignores_blank_metadata_conditions(
+    case: Case, workspace: Workspace
+) -> None:
+    tag = case.name()
+    imported = case.imported(case.name(), "a.txt", b"a", {"批次": tag})
+
+    with_blank_has = workspace.search(metadata=[("批次", tag)], has=["   "])
+    with_blank_pair = workspace.search(metadata=[("批次", tag), (" ", " ")])
+
+    assert ids(with_blank_has["items"]) == [imported["id"]]
+    assert ids(with_blank_pair["items"]) == [imported["id"]]
+
+
+def test_search_with_no_match_has_total_zero(workspace: Workspace) -> None:
+    result = workspace.search(name=f"没有这篇-{workspace.run_id}")
+
+    assert result["items"] == []
+    assert result["total"] == 0

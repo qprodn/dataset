@@ -49,6 +49,8 @@ def test_upload_lists_and_gets_chunks_round_trip(
     ids = [str(item["id"]) for item in listed]
     assert ids == sorted(ids)
     assert {item["source_name"] for item in listed} == {case.name()}
+    assert {item["project_id"] for item in listed} == {workspace.project_id}
+    assert {item["literature_id"] for item in listed} == {literature_id}
 
     one = workspace.api.expect(
         workspace.api.get(workspace.chunk_path(literature_id, chunks[0]["id"])), 200
@@ -171,3 +173,78 @@ def test_delete_literature_can_keep_its_chunks(
             (case.name(), "一块。")
         ]
         assert optional_storage.chunk_metadata_count(literature_id) == 1
+
+
+def test_chunk_list_of_a_literature_without_chunks_is_empty(
+    case: Case, workspace: Workspace
+) -> None:
+    imported = case.imported(case.name(), "a.txt", b"a")
+
+    listed = workspace.api.expect(
+        workspace.api.get(workspace.chunks_path(imported["id"])), 200
+    ).json()
+
+    assert listed == []
+
+
+def test_chunk_get_of_another_literatures_chunk_is_not_found(
+    case: Case, workspace: Workspace
+) -> None:
+    first = case.imported(case.name("first"), "a.txt", b"a")
+    second = case.imported(case.name("second"), "b.txt", b"b")
+    chunks = _uploaded(workspace, first["id"], [{"content": "一块。"}])
+
+    response = workspace.api.get(
+        workspace.chunk_path(second["id"], chunks[0]["id"])
+    )
+
+    assert response.status_code == 404, describe(response)
+    assert response.json() == {"detail": f"chunk {chunks[0]['id']} was not found"}
+    still_there = workspace.api.expect(
+        workspace.api.get(workspace.chunk_path(first["id"], chunks[0]["id"])), 200
+    ).json()
+    assert still_there == chunks[0]
+
+
+def test_chunk_routes_of_a_missing_project_are_not_found(
+    case: Case, workspace: Workspace
+) -> None:
+    imported = case.imported(case.name(), "a.txt", b"a")
+    missing = "00000000-0000-7000-8000-000000000001"
+    base = f"/projects/{missing}/literature/{imported['id']}"
+    expected = {"detail": f"project {missing} was not found"}
+
+    upload = workspace.api.post(
+        f"{base}/chunks", json={"chunks": [{"content": "一块。"}]}
+    )
+    listed = workspace.api.get(f"{base}/chunks")
+    one = workspace.api.get(f"{base}/chunks/{missing}")
+
+    for response in (upload, listed, one):
+        assert response.status_code == 404, describe(response)
+        assert response.json() == expected
+    assert workspace.api.get(workspace.chunks_path(imported["id"])).json() == []
+
+
+def test_chunk_routes_under_another_project_do_not_see_the_literature(
+    case: Case, workspace: Workspace, another_project_id: str
+) -> None:
+    imported = case.imported(case.name(), "a.txt", b"a")
+    literature_id = imported["id"]
+    chunks = _uploaded(workspace, literature_id, [{"content": "一块。"}])
+    base = f"/projects/{another_project_id}/literature/{literature_id}"
+    expected = {"detail": f"literature {literature_id} was not found"}
+
+    upload = workspace.api.post(
+        f"{base}/chunks", json={"chunks": [{"content": "另一块。"}]}
+    )
+    listed = workspace.api.get(f"{base}/chunks")
+    one = workspace.api.get(f"{base}/chunks/{chunks[0]['id']}")
+
+    for response in (upload, listed, one):
+        assert response.status_code == 404, describe(response)
+        assert response.json() == expected
+    still_there = workspace.api.expect(
+        workspace.api.get(workspace.chunks_path(literature_id)), 200
+    ).json()
+    assert still_there == chunks

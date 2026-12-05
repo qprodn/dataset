@@ -67,7 +67,11 @@ def test_a_body_over_the_limit_is_refused_at_the_entry(
     slow: None, workspace: Workspace, optional_storage: Storage | None
 ) -> None:
     before = (ids(workspace.search_all()), workspace.literature_count())
-    snapshot = optional_storage.snapshot() if optional_storage is not None else None
+    snapshot = (
+        optional_storage.snapshot(workspace.project_id)
+        if optional_storage is not None
+        else None
+    )
     body, length = _multipart(workspace.name("over-the-limit"), "big.txt", _OVER_THE_LIMIT)
 
     response = workspace.api.post(
@@ -85,7 +89,7 @@ def test_a_body_over_the_limit_is_refused_at_the_entry(
     assert not content_type.startswith("application/json"), describe(response)
     assert (ids(workspace.search_all()), workspace.literature_count()) == before
     if optional_storage is not None:
-        assert optional_storage.snapshot() == snapshot
+        assert optional_storage.snapshot(workspace.project_id) == snapshot
 
 
 def test_create_project_works_and_literature_can_be_imported_and_deleted_in_it(

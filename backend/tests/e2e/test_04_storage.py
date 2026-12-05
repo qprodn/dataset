@@ -66,14 +66,14 @@ def test_rename_and_metadata_changes_reach_the_rows(
 
 
 def test_a_rejected_import_changes_no_table_and_no_object(
-    case: Case, storage: Storage
+    case: Case, workspace: Workspace, storage: Storage
 ) -> None:
-    before = storage.snapshot()
+    before = storage.snapshot(workspace.project_id)
 
     response = case.import_literature(case.name(), "photo.png", b"png")
 
     assert response.status_code == 422
-    assert storage.snapshot() == before
+    assert storage.snapshot(workspace.project_id) == before
 
 
 def test_delete_leaves_no_rows_and_no_object(
