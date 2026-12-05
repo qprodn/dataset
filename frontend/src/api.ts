@@ -28,10 +28,18 @@ export function errorMessage(error: unknown): string {
   return "现在连不上后端"
 }
 
+// 列表接口的分页响应：两个列表接口共用这个形状。
+export type Paged<T> = {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
 export async function listProjectLiterature(
   projectId: string,
   params?: URLSearchParams,
-): Promise<Literature[]> {
+): Promise<Paged<Literature>> {
   const query = params?.toString() ?? ""
   const suffix = query === "" ? "" : `?${query}`
   return readJson(await request(`/projects/${projectId}/literature${suffix}`))
@@ -80,8 +88,8 @@ export async function deleteProjectLiterature(
   await request(`/projects/${projectId}/literature/${id}`, { method: "DELETE" })
 }
 
-export async function listProjects(): Promise<Project[]> {
-  return readJson(await request("/projects"))
+export async function listProjects(page = 1): Promise<Paged<Project>> {
+  return readJson(await request(`/projects?page=${page}`))
 }
 
 export async function createProject(name: string): Promise<Project> {

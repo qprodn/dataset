@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
-import { errorMessage, listProjectLiterature, type Literature } from "../api"
+import { errorMessage, listProjectLiterature, type Literature, type Paged } from "../api"
 import { MetadataFields } from "../MetadataFields"
 import { formatMetadata } from "../metadata"
+import { PageNav } from "../PageNav"
 import {
   conditionRows,
   literaturePath,
@@ -19,10 +20,11 @@ export function ProjectLiterature() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryString = searchParams.toString()
   const applied = literatureSearch(searchParams)
+  const page = readPage(searchParams)
   const [name, setName] = useState(applied.name)
   const [rows, setRows] = useState<MetadataCondition[]>(() => conditionRows(applied))
   const [hasKeys, setHasKeys] = useState(applied.hasKeys)
-  const [items, setItems] = useState<Literature[] | null>(null)
+  const [paged, setPaged] = useState<Paged<Literature> | null>(null)
   const [error, setError] = useState("")
   const [formError, setFormError] = useState("")
   const listPath = `/projects/${projectId}/literature`
@@ -36,19 +38,20 @@ export function ProjectLiterature() {
     const parsed = validatedSearch(next)
     if (!parsed.ok) {
       setFormError(parsed.message)
-      setItems(null)
+      setPaged(null)
       setError("")
       return
     }
     setFormError("")
+    parsed.params.set("page", String(readPage(params)))
     let cancelled = false
     listProjectLiterature(projectId, parsed.params)
-      .then((literature) => {
-        if (!cancelled) setItems(literature)
+      .then((result) => {
+        if (!cancelled) setPaged(result)
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
-          setItems(null)
+          setPaged(null)
           setError(errorMessage(caught))
         }
       })
@@ -62,17 +65,18 @@ export function ProjectLiterature() {
     const parsed = validatedSearch({ name, conditions: rows, hasKeys })
     if (!parsed.ok) {
       setFormError(parsed.message)
-      setItems(null)
+      setPaged(null)
       setError("")
       return
     }
     setFormError("")
+    // 提交检索总是回到第一页：parsed.params 不带 page，URL 里的 page 就此清掉。
     if (parsed.params.toString() === queryString) {
       setError("")
       listProjectLiterature(projectId, parsed.params)
-        .then(setItems)
+        .then(setPaged)
         .catch((caught: unknown) => {
-          setItems(null)
+          setPaged(null)
           setError(errorMessage(caught))
         })
       return
@@ -80,9 +84,17 @@ export function ProjectLiterature() {
     setSearchParams(parsed.params)
   }
 
+  function goPage(next: number) {
+    const params = new URLSearchParams(queryString)
+    params.set("page", String(next))
+    setSearchParams(params)
+  }
+
   const constrained = searchHasConstraint(applied) && formError === ""
-  const showNoLiterature = items !== null && items.length === 0 && !constrained
-  const showNoMatch = items !== null && items.length === 0 && constrained
+  const items = paged?.items ?? null
+  const showNoLiterature = paged !== null && paged.total === 0 && !constrained
+  const showNoMatch = paged !== null && paged.total === 0 && constrained
+  const showEmptyPage = paged !== null && paged.items.length === 0 && paged.total > 0
 
   return (
     <>
@@ -120,13 +132,14 @@ export function ProjectLiterature() {
         {formError ? <p className="miss">{formError}</p> : null}
       </form>
       {error ? <p className="miss">{error}</p> : null}
-      {items === null && error === "" && formError === "" ? (
+      {paged === null && error === "" && formError === "" ? (
         <p className="lead">正在读取文献。</p>
       ) : null}
       {showNoLiterature ? (
         <p className="lead">这个项目还没有原始文献，点「导入」导入第一篇。</p>
       ) : null}
       {showNoMatch ? <p className="lead">没有符合检索的文献。</p> : null}
+      {showEmptyPage ? <p className="lead">这一页是空的，往前翻一页。</p> : null}
       {items && items.length > 0 ? (
         <div className="table-card">
           <table>
@@ -151,6 +164,19 @@ export function ProjectLiterature() {
           </table>
         </div>
       ) : null}
+      {paged !== null && paged.total > 0 ? (
+        <PageNav
+          page={page}
+          pageSize={paged.page_size}
+          total={paged.total}
+          onPage={goPage}
+        />
+      ) : null}
     </>
   )
+}
+
+function readPage(params: URLSearchParams): number {
+  const value = Number(params.get("page"))
+  return Number.isInteger(value) && value >= 1 ? value : 1
 }

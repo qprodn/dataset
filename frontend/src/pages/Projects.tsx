@@ -1,27 +1,31 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { errorMessage, listProjects, type Project } from "../api"
+import { errorMessage, listProjects, type Paged, type Project } from "../api"
+import { PageNav } from "../PageNav"
 
 export function Projects() {
-  const [items, setItems] = useState<Project[] | null>(null)
+  const [page, setPage] = useState(1)
+  const [paged, setPaged] = useState<Paged<Project> | null>(null)
   const [error, setError] = useState("")
 
   useEffect(() => {
     let cancelled = false
-    listProjects()
-      .then((projects) => {
-        if (!cancelled) setItems(projects)
+    listProjects(page)
+      .then((result) => {
+        if (!cancelled) setPaged(result)
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
-          setItems(null)
+          setPaged(null)
           setError(errorMessage(caught))
         }
       })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [page])
+
+  const items = paged?.items ?? null
 
   return (
     <>
@@ -35,8 +39,10 @@ export function Projects() {
         <p className="lead">项目在这里。原始文献、文本块、问题和各种导出都在项目里面。</p>
       </div>
       {error ? <p className="miss">{error}</p> : null}
-      {items === null && error === "" ? <p className="lead">正在读取项目。</p> : null}
-      {items !== null && items.length === 0 ? <p className="lead">还没有项目。点「新建项目」建第一个。</p> : null}
+      {paged === null && error === "" ? <p className="lead">正在读取项目。</p> : null}
+      {paged !== null && paged.items.length === 0 && paged.total === 0 ? (
+        <p className="lead">还没有项目。点「新建项目」建第一个。</p>
+      ) : null}
       {items?.map((project) => (
         <article className="card project" key={project.id}>
           <Link className="stretch" to={`/projects/${project.id}`}>
@@ -46,6 +52,14 @@ export function Projects() {
           </Link>
         </article>
       ))}
+      {paged !== null && paged.total > 0 ? (
+        <PageNav
+          page={page}
+          pageSize={paged.page_size}
+          total={paged.total}
+          onPage={setPage}
+        />
+      ) : null}
     </>
   )
 }
