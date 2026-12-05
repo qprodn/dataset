@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
+  apiUrl,
   ApiError,
   deleteProjectLiterature,
   errorMessage,
@@ -124,6 +125,12 @@ export function ProjectLiteratureDetail() {
           <Link className="btn" to={listTo}>
             返回文献
           </Link>
+          <a
+            className="btn"
+            href={apiUrl(`/projects/${projectId}/literature/${literatureId}/original`)}
+          >
+            下载原件
+          </a>
           <button className="btn danger" type="button" onClick={() => setConfirming(true)}>
             删除
           </button>
