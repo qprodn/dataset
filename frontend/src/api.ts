@@ -7,6 +7,16 @@ export type Literature = {
   updated_at: string
 }
 
+export type Chunk = {
+  id: string
+  project_id: string
+  literature_id: string
+  source_name: string
+  content: string
+  metadata: Record<string, string>
+  created_at: string
+}
+
 export type Project = {
   id: string
   name: string
@@ -42,6 +52,15 @@ export async function getProjectLiterature(
   id: string,
 ): Promise<Literature> {
   return readJson(await request(`/projects/${projectId}/literature/${id}`))
+}
+
+export async function listProjectChunks(
+  projectId: string,
+  literatureId: string,
+): Promise<Chunk[]> {
+  return readJson(
+    await request(`/projects/${projectId}/literature/${literatureId}/chunks`),
+  )
 }
 
 export async function importLiterature(
