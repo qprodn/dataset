@@ -351,6 +351,100 @@ def test_chunk_routes_with_a_non_uuid_id_are_rejected(client: TestClient) -> Non
         assert isinstance(response.json()["detail"], list)
 
 
+def test_chunk_delete_literature_removes_its_chunks_by_default(
+    client: TestClient, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程")
+    literature_id = imported["id"]
+    _uploaded(
+        client,
+        project_id,
+        literature_id,
+        [{"content": "一块。", "metadata": {"段落": "前言"}}],
+    )
+
+    deleted = client.delete(f"/projects/{project_id}/literature/{literature_id}")
+
+    assert deleted.status_code == 204
+    listed = client.get(_base(project_id, literature_id))
+    assert listed.status_code == 404
+    assert _chunk_rows(database_url, UUID(str(literature_id))) == []
+    assert _chunk_metadata_rows_for_literature(
+        database_url, UUID(str(literature_id))
+    ) == 0
+
+
+def test_chunk_delete_literature_keeps_its_chunks_when_asked(
+    client: TestClient, database_url: str
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程")
+    literature_id = imported["id"]
+    chunks = _uploaded(
+        client,
+        project_id,
+        literature_id,
+        [{"content": "一块。", "metadata": {"段落": "前言"}}],
+    )
+
+    deleted = client.delete(
+        f"/projects/{project_id}/literature/{literature_id}",
+        params={"keep_chunks": "true"},
+    )
+
+    assert deleted.status_code == 204
+    # 保留的块还在库里，记着上传时的来源文献名称，块 metadata 也在。
+    assert _chunk_rows(database_url, UUID(str(literature_id))) == [
+        ("给水泵运行规程", "一块。")
+    ]
+    assert _chunk_metadata_rows_for_literature(
+        database_url, UUID(str(literature_id))
+    ) == 1
+    # 文献没了，块的路由跟着 404，本期没有能读到保留块的接口。
+    one = client.get(f"{_base(project_id, literature_id)}/{chunks[0]['id']}")
+    assert one.status_code == 404
+    assert one.json()["detail"] == f"literature {literature_id} was not found"
+
+
+def test_chunk_delete_literature_rejects_a_non_boolean_keep_chunks(
+    client: TestClient,
+) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程")
+
+    response = client.delete(
+        f"/projects/{project_id}/literature/{imported['id']}",
+        params={"keep_chunks": "maybe"},
+    )
+
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], list)
+    # 拒绝的请求没有删掉任何东西。
+    assert client.get(f"/projects/{project_id}/literature/{imported['id']}").status_code == 200
+
+
+def test_chunk_delete_literature_without_chunks_still_works(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程")
+
+    deleted = client.delete(f"/projects/{project_id}/literature/{imported['id']}")
+
+    assert deleted.status_code == 204
+
+
+def test_chunk_upload_into_a_deleted_literature_is_not_found(client: TestClient) -> None:
+    project_id = _project(client, "电厂规程问答")
+    imported = _imported(client, project_id, "给水泵运行规程")
+    literature_id = imported["id"]
+    client.delete(f"/projects/{project_id}/literature/{literature_id}")
+
+    response = _upload(client, project_id, literature_id, [{"content": "一块。"}])
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == f"literature {literature_id} was not found"
+
+
 def _project(client: TestClient, name: str) -> str:
     created = client.post("/projects", json={"name": name})
     assert created.status_code == 201
@@ -383,6 +477,29 @@ def _uploaded(
     response = _upload(client, project_id, literature_id, chunks)
     assert response.status_code == 201
     return response.json()
+
+
+def _chunk_rows(database_url: str, literature_id: UUID) -> list[tuple[str, str]]:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        rows = connection.execute(
+            "SELECT source_name, content FROM chunk.chunk WHERE literature_id = %(id)s",
+            {"id": literature_id},
+        ).fetchall()
+    return [(row[0], row[1]) for row in rows]
+
+
+def _chunk_metadata_rows_for_literature(database_url: str, literature_id: UUID) -> int:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        row = connection.execute(
+            """
+            SELECT count(*) FROM metadata.entry
+            WHERE owner_type = 'chunk'
+              AND owner_id = ANY (SELECT id FROM chunk.chunk WHERE literature_id = %(id)s)
+            """,
+            {"id": literature_id},
+        ).fetchone()
+    assert row is not None
+    return row[0]
 
 
 def _chunk_metadata_count(database_url: str, chunk_id: UUID) -> int:

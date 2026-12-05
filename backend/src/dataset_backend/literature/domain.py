@@ -68,6 +68,8 @@ class LiteratureRepository(Protocol):
 
     def delete(self, literature_id: UUID) -> None: ...
 
+    def delete_with_chunks(self, literature_id: UUID) -> None: ...
+
 
 def literature_query(
     name: str | None,

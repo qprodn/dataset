@@ -419,16 +419,32 @@ def literature_router(service: LiteratureService) -> APIRouter:
         response_description="已删除，没有响应体。",
         responses=NOT_FOUND | INVALID_ID,
     )
-    def delete_literature(project_id: ProjectId, literature_id: LiteratureId) -> None:
+    def delete_literature(
+        project_id: ProjectId,
+        literature_id: LiteratureId,
+        keep_chunks: Annotated[
+            bool,
+            Query(
+                description=(
+                    "要不要保留这篇文献的文本块。默认 false，连同文本块和这些块的文本块"
+                    " metadata 一起删；true 时文本块留下，每块记着上传时的来源文献名称，"
+                    "不再挂在任何文献下，也不能再通过接口访问。"
+                )
+            ),
+        ] = False,
+    ) -> None:
         """删除一篇原始文献。
 
-        连带删掉它的文献 metadata 和它的原件。删掉之后不能撤销。
+        连带删掉它的文献 metadata 和它的原件。默认还连带删掉它的全部文本块和这些块的文本块 metadata；
+        `keep_chunks` 写 `true` 时文本块留下，每块记着上传时的来源文献名称。
+        删掉之后不能撤销。
 
         成功返回 204，没有响应体。
         项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404；同一篇删第二次也是 404。
+        路径里的编号不是 UUID，或者 `keep_chunks` 不是布尔值，返回 422（请求校验没过，`detail` 是数组）。
         """
         try:
-            service.delete(project_id, literature_id)
+            service.delete(project_id, literature_id, keep_chunks=keep_chunks)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
 

@@ -103,9 +103,14 @@ class LiteratureService:
         self._repository.save(updated)
         return updated
 
-    def delete(self, project_id: UUID, literature_id: UUID) -> None:
+    def delete(
+        self, project_id: UUID, literature_id: UUID, *, keep_chunks: bool = False
+    ) -> None:
         literature = self.get(project_id, literature_id)
-        self._repository.delete(literature.id)
+        if keep_chunks:
+            self._repository.delete(literature.id)
+        else:
+            self._repository.delete_with_chunks(literature.id)
         self._files.delete(literature.original_id)
 
 

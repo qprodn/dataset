@@ -6,6 +6,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
+from dataset_backend.chunk.infrastructure import delete_chunks_for_literature
 from dataset_backend.literature.domain import Literature, LiteratureQuery
 from dataset_backend.metadata.domain import LITERATURE, MetadataOwner
 from dataset_backend.metadata.infrastructure import (
@@ -124,6 +125,15 @@ class PostgresLiteratureRepository:
                 {"id": literature_id},
             )
             delete_entries(connection, _owner(literature_id))
+
+    def delete_with_chunks(self, literature_id: UUID) -> None:
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                "DELETE FROM literature.literature WHERE id = %(id)s",
+                {"id": literature_id},
+            )
+            delete_entries(connection, _owner(literature_id))
+            delete_chunks_for_literature(connection, literature_id)
 
     def _connect(self) -> psycopg.Connection[DictRow]:
         return psycopg.Connection[DictRow].connect(
