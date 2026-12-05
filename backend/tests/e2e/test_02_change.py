@@ -61,10 +61,10 @@ def test_search_follows_a_rename_and_a_metadata_change(case: Case, workspace: Wo
         {"name": case.name("new"), "metadata": {"批次": f"{tag}-new"}},
     )
 
-    assert workspace.search(name=case.name("old")) == []
-    assert workspace.search(metadata=[("批次", tag)]) == []
-    assert ids(workspace.search(name=case.name("new"))) == [imported["id"]]
-    assert ids(workspace.search(metadata=[("批次", f"{tag}-new")])) == [imported["id"]]
+    assert workspace.search(name=case.name("old"))["items"] == []
+    assert workspace.search(metadata=[("批次", tag)])["items"] == []
+    assert ids(workspace.search(name=case.name("new"))["items"]) == [imported["id"]]
+    assert ids(workspace.search(metadata=[("批次", f"{tag}-new")])["items"]) == [imported["id"]]
 
 
 def test_same_named_literature_are_independent(case: Case, workspace: Workspace) -> None:
@@ -73,7 +73,7 @@ def test_same_named_literature_are_independent(case: Case, workspace: Workspace)
     second = case.imported(name, "b.txt", b"second", {"批次": "2"})
 
     assert first["id"] != second["id"]
-    assert ids(workspace.search(name=name)) == [second["id"], first["id"]]
+    assert ids(workspace.search(name=name)["items"]) == [second["id"], first["id"]]
     assert workspace.detail(first["id"]) == first
     assert workspace.detail(second["id"]) == second
 
@@ -84,7 +84,7 @@ def test_same_named_literature_are_independent(case: Case, workspace: Workspace)
     workspace.deleted(first["id"])
     assert workspace.get(first["id"]).status_code == 404
     assert workspace.detail(second["id"]) == second
-    assert ids(workspace.search(name=name)) == [second["id"]]
+    assert ids(workspace.search(name=name)["items"]) == [second["id"]]
 
 
 def test_a_multi_megabyte_original_imports_reads_and_deletes(
@@ -111,7 +111,7 @@ def test_delete_is_gone_from_detail_search_list_and_count(
     assert response.status_code == 204
     assert response.content == b""
     assert workspace.get(imported["id"]).status_code == 404
-    assert workspace.search(name=case.name()) == []
-    assert imported["id"] not in ids(workspace.search())
+    assert workspace.search(name=case.name())["items"] == []
+    assert imported["id"] not in ids(workspace.search_all())
     assert workspace.literature_count() == before
     assert workspace.delete(imported["id"]).status_code == 404

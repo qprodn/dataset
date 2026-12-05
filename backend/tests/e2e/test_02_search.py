@@ -11,11 +11,11 @@ def test_search_by_name_is_a_case_sensitive_substring(case: Case, workspace: Wor
     first = case.imported(case.name("alpha-Pump"), "a.txt", b"a")
     second = case.imported(case.name("beta-pump"), "b.txt", b"b")
 
-    assert ids(workspace.search(name=case.name())) == [second["id"], first["id"]]
-    assert ids(workspace.search(name=case.name("alpha"))) == [first["id"]]
-    assert ids(workspace.search(name=case.name("alpha-Pump"))) == [first["id"]]
-    assert workspace.search(name=case.name("alpha-pump")) == []
-    assert workspace.search(name=case.name("beta-Pump")) == []
+    assert ids(workspace.search(name=case.name())["items"]) == [second["id"], first["id"]]
+    assert ids(workspace.search(name=case.name("alpha"))["items"]) == [first["id"]]
+    assert ids(workspace.search(name=case.name("alpha-Pump"))["items"]) == [first["id"]]
+    assert workspace.search(name=case.name("alpha-pump"))["items"] == []
+    assert workspace.search(name=case.name("beta-Pump"))["items"] == []
 
 
 def test_search_by_metadata_is_exact_and_needs_every_pair(
@@ -26,10 +26,12 @@ def test_search_by_metadata_is_exact_and_needs_every_pair(
     two = case.imported(case.name("two"), "b.txt", b"b", {"批次": tag, "来源": "电网"})
     case.imported(case.name("three"), "c.txt", b"c", {"批次": f"{tag}-x", "来源": "电厂"})
 
-    assert ids(workspace.search(metadata=[("批次", tag)])) == [two["id"], one["id"]]
-    assert ids(workspace.search(metadata=[("批次", tag), ("来源", "电厂")])) == [one["id"]]
-    assert workspace.search(metadata=[("批次", tag[:-1])]) == []
-    assert workspace.search(metadata=[("批次", tag), ("来源", "不存在")]) == []
+    assert ids(workspace.search(metadata=[("批次", tag)])["items"]) == [two["id"], one["id"]]
+    assert ids(workspace.search(metadata=[("批次", tag), ("来源", "电厂")])["items"]) == [
+        one["id"]
+    ]
+    assert workspace.search(metadata=[("批次", tag[:-1])])["items"] == []
+    assert workspace.search(metadata=[("批次", tag), ("来源", "不存在")])["items"] == []
 
 
 def test_search_by_having_a_metadata_key(case: Case, workspace: Workspace) -> None:
@@ -37,8 +39,8 @@ def test_search_by_having_a_metadata_key(case: Case, workspace: Workspace) -> No
     marked = case.imported(case.name("marked"), "a.txt", b"a", {key: "内部", "年份": "2021"})
     case.imported(case.name("plain"), "b.txt", b"b", {"年份": "2021"})
 
-    assert ids(workspace.search(has=[key])) == [marked["id"]]
-    assert workspace.search(has=[f"{key}-x"]) == []
+    assert ids(workspace.search(has=[key])["items"]) == [marked["id"]]
+    assert workspace.search(has=[f"{key}-x"])["items"] == []
 
 
 def test_search_combines_name_metadata_and_key(case: Case, workspace: Workspace) -> None:
@@ -52,4 +54,4 @@ def test_search_combines_name_metadata_and_key(case: Case, workspace: Workspace)
 
     found = workspace.search(name=tag, metadata=[("批次", tag)], has=[key])
 
-    assert ids(found) == [match["id"]]
+    assert ids(found["items"]) == [match["id"]]

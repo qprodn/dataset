@@ -8,7 +8,7 @@ import pytest
 
 from .checks import ids
 from .client import describe
-from .workspace import Case, Workspace
+from .workspace import Case, Workspace, items_on_all_pages
 
 MISSING = "00000000-0000-7000-8000-000000000001"
 _TXT = ("a.txt", b"x", "text/plain")
@@ -23,7 +23,7 @@ def _locs(response: httpx.Response) -> list[tuple[str | int, ...]]:
 
 def _listing(workspace: Workspace) -> tuple[list[str], int]:
     """测试项目里现有的文献编号和篇数，被拒绝的请求前后要一样。"""
-    return ids(workspace.search()), workspace.literature_count()
+    return ids(workspace.search_all()), workspace.literature_count()
 
 
 def test_a_missing_project_is_not_found(workspace: Workspace) -> None:
@@ -84,13 +84,13 @@ def test_a_real_literature_under_a_missing_project_does_not_exist(
 
 def test_a_blank_project_name_is_rejected_and_adds_no_project(workspace: Workspace) -> None:
     api = workspace.api
-    before = ids(api.expect(api.get("/projects"), 200).json())
+    before = ids(items_on_all_pages(api, "/projects"))
 
     response = api.post("/projects", json={"name": "   "})
 
     assert response.status_code == 422, describe(response)
     assert response.json() == {"detail": "name is required"}
-    assert ids(api.expect(api.get("/projects"), 200).json()) == before
+    assert ids(items_on_all_pages(api, "/projects")) == before
 
 
 @pytest.mark.parametrize(

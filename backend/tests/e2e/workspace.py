@@ -14,6 +14,39 @@ NAME_PREFIX = "e2e-"
 type Json = dict[str, Any]
 
 
+def items_on_all_pages(
+    api: Api, path: str, params: Sequence[tuple[str, str]] = ()
+) -> list[Json]:
+    """把一个分页列表接口从头翻到尾，返回所有页的 items。
+
+    每页取接口允许的最大值 100 条，按响应里的 total 判断还有没有下一页。
+    """
+    items: list[Json] = []
+    page = 1
+    while True:
+        query = [*params, ("page", str(page)), ("page_size", "100")]
+        result = api.expect(api.get(path, params=query), 200).json()
+        items.extend(result["items"])
+        if page * result["page_size"] >= result["total"]:
+            return items
+        page += 1
+
+
+def _search_params(
+    *,
+    name: str | None,
+    metadata: Sequence[tuple[str, str]],
+    has: Sequence[str],
+) -> list[tuple[str, str]]:
+    params: list[tuple[str, str]] = []
+    if name is not None:
+        params.append(("name", name))
+    for key, value in metadata:
+        params += [("metadata_key", key), ("metadata_value", value)]
+    params += [("metadata_has", key) for key in has]
+    return params
+
+
 class Workspace:
     """测试项目：测试的所有文献操作都挂在它下面。"""
 
@@ -71,15 +104,30 @@ class Workspace:
         name: str | None = None,
         metadata: Sequence[tuple[str, str]] = (),
         has: Sequence[str] = (),
-    ) -> list[Json]:
-        """文献检索，要求返回 200。metadata 是一对对（键，值），has 是要有的键。"""
-        params: list[tuple[str, str]] = []
-        if name is not None:
-            params.append(("name", name))
-        for key, value in metadata:
-            params += [("metadata_key", key), ("metadata_value", value)]
-        params += [("metadata_has", key) for key in has]
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> Json:
+        """文献检索，要求返回 200，给出分页响应（items/total/page/page_size）。
+
+        metadata 是一对对（键，值），has 是要有的键；page/page_size 不传就走接口默认值。
+        """
+        params = _search_params(name=name, metadata=metadata, has=has)
+        if page is not None:
+            params.append(("page", str(page)))
+        if page_size is not None:
+            params.append(("page_size", str(page_size)))
         return self.api.expect(self.api.get(self.literature_path, params=params), 200).json()
+
+    def search_all(
+        self,
+        *,
+        name: str | None = None,
+        metadata: Sequence[tuple[str, str]] = (),
+        has: Sequence[str] = (),
+    ) -> list[Json]:
+        """文献检索的所有命中项：按页取完，不受每页条数限制。"""
+        params = _search_params(name=name, metadata=metadata, has=has)
+        return items_on_all_pages(self.api, self.literature_path, params)
 
     def patch(self, literature_id: str, changes: Mapping[str, object]) -> httpx.Response:
         return self.api.patch(self.one_path(literature_id), json=changes)
@@ -97,7 +145,7 @@ class Workspace:
 
     def sweep_leftovers(self) -> int:
         """把测试项目里名称以 e2e- 开头的文献全部删掉，返回删了几篇。"""
-        found = self.search(name=NAME_PREFIX)
+        found = self.search_all(name=NAME_PREFIX)
         leftovers = [item for item in found if item["name"].startswith(NAME_PREFIX)]
         for item in leftovers:
             self.deleted(item["id"])

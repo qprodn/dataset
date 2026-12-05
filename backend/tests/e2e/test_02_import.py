@@ -45,7 +45,7 @@ def test_import_is_first_in_the_list_and_counted(case: Case, workspace: Workspac
 
     imported = case.imported(case.name(), "a.txt", b"a")
 
-    assert workspace.search()[0] == imported
+    assert workspace.search()["items"][0] == imported
     assert workspace.literature_count() == before + 1
 
 

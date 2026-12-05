@@ -11,7 +11,7 @@ import pytest
 from .client import Api
 from .config import E2EConfig, load_config
 from .storage_fixtures import optional_storage, storage, storage_note  # noqa: F401
-from .workspace import TEST_PROJECT_NAME, Case, Workspace
+from .workspace import TEST_PROJECT_NAME, Case, Workspace, items_on_all_pages
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
@@ -51,7 +51,7 @@ def api(e2e_config: E2EConfig) -> Iterator[Api]:
 @pytest.fixture(scope="session", autouse=True)
 def workspace(request: pytest.FixtureRequest, api: Api) -> Workspace:
     """找到测试项目，清掉上次留下的测试文献，记下运行开始时的篇数。"""
-    projects: list[dict[str, Any]] = api.expect(api.get("/projects"), 200).json()
+    projects: list[dict[str, Any]] = items_on_all_pages(api, "/projects")
     found = [project for project in projects if project["name"] == TEST_PROJECT_NAME]
     if len(found) != 1:
         pytest.exit(_project_problem(found), returncode=3)

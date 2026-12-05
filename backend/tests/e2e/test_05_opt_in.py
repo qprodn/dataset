@@ -12,7 +12,7 @@ from .checks import ids
 from .client import describe
 from .config import E2EConfig
 from .storage import Storage
-from .workspace import Workspace
+from .workspace import Workspace, items_on_all_pages
 
 _MEBIBYTE = 1024 * 1024
 # 线上的上限是 200MB。传 201 MiB，不管按 10 的幂还是 2 的幂算都略超过。
@@ -66,7 +66,7 @@ def _multipart(name: str, filename: str, size: int) -> tuple[Iterator[bytes], in
 def test_a_body_over_the_limit_is_refused_at_the_entry(
     slow: None, workspace: Workspace, optional_storage: Storage | None
 ) -> None:
-    before = (ids(workspace.search()), workspace.literature_count())
+    before = (ids(workspace.search_all()), workspace.literature_count())
     snapshot = optional_storage.snapshot() if optional_storage is not None else None
     body, length = _multipart(workspace.name("over-the-limit"), "big.txt", _OVER_THE_LIMIT)
 
@@ -83,7 +83,7 @@ def test_a_body_over_the_limit_is_refused_at_the_entry(
     assert response.status_code == 413, describe(response)
     content_type = response.headers.get("content-type", "")
     assert not content_type.startswith("application/json"), describe(response)
-    assert (ids(workspace.search()), workspace.literature_count()) == before
+    assert (ids(workspace.search_all()), workspace.literature_count()) == before
     if optional_storage is not None:
         assert optional_storage.snapshot() == snapshot
 
@@ -100,7 +100,7 @@ def test_create_project_works_and_literature_can_be_imported_and_deleted_in_it(
     assert created["literature_count"] == 0
     project_id = created["id"]
     assert api.expect(api.get(f"/projects/{project_id}"), 200).json() == created
-    listed = api.expect(api.get("/projects"), 200).json()
+    listed = items_on_all_pages(api, "/projects")
     assert [item for item in listed if item["id"] == project_id] == [created]
 
     inside = Workspace(api, project_id, workspace.run_id)
