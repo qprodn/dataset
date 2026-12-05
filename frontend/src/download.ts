@@ -1,3 +1,5 @@
+// U+0000–U+001F 是文件名里不能出现的控制字符，这里是有意匹配。
+// eslint-disable-next-line no-control-regex
 const UNSAFE_FILE_NAME = /[\\/:*?"<>|\u0000-\u001F]/g
 
 export function safeFileName(name: string): string {
