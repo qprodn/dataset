@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 from dataset_backend.names import require_name
+from dataset_backend.pagination import PageParams, PageResult
 from dataset_backend.project.domain import (
     Project,
     ProjectNotFound,
@@ -24,8 +25,8 @@ class ProjectService:
         self._repository.add(project)
         return project
 
-    def list(self) -> list[Project]:
-        return self._repository.list()
+    def list(self, params: PageParams) -> PageResult[Project]:
+        return self._repository.list(params)
 
     def get(self, project_id: UUID) -> Project:
         project = self._repository.get(project_id)

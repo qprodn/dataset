@@ -1,4 +1,5 @@
 import io
+import time
 from email.message import Message
 from email.utils import collapse_rfc2231_value
 from pathlib import Path
@@ -220,6 +221,7 @@ def test_duplicate_names_are_separate_literature(client: TestClient) -> None:
 
 def test_project_list_counts_each_projects_literature(client: TestClient) -> None:
     power_plant = _project(client, "电厂规程问答")
+    time.sleep(0.002)  # uuid7 的时间戳是毫秒级，隔开保证后建的项目排在前面
     _project(client, "电网检修记录")
     _imported(client, power_plant, "给水泵运行规程", "a.txt", b"a")
     _imported(client, power_plant, "锅炉运行规程", "b.txt", b"b")
@@ -227,10 +229,12 @@ def test_project_list_counts_each_projects_literature(client: TestClient) -> Non
     listed = client.get("/projects")
 
     assert listed.status_code == 200
-    assert [(item["name"], item["literature_count"]) for item in listed.json()] == [
+    page = listed.json()
+    assert [(item["name"], item["literature_count"]) for item in page["items"]] == [
         ("电网检修记录", 0),
         ("电厂规程问答", 2),
     ]
+    assert page["total"] == 2
 
 
 def test_project_detail_counts_its_literature(client: TestClient) -> None:

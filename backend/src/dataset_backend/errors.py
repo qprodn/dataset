@@ -99,3 +99,18 @@ NOT_FOUND: Responses = {
         ),
     }
 }
+
+INVALID_PAGINATION: Responses = {
+    422: {
+        "description": "分页参数越界：`page` 小于 1，或者 `page_size` 超出 1 到 100。`detail` 是 `page must be at least 1` 或 `page_size must be between 1 and 100`。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "page 小于 1": {"detail": "page must be at least 1"},
+                "page_size 越界": {
+                    "detail": "page_size must be between 1 and 100"
+                },
+            }
+        ),
+    }
+}

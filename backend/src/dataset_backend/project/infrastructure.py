@@ -6,6 +6,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
+from dataset_backend.pagination import PageParams, PageResult
 from dataset_backend.project.domain import Project
 
 
@@ -38,17 +39,26 @@ class PostgresProjectRepository:
             counts = _literature_counts(connection, [project_id])
         return self._project(row, counts.get(project_id, 0))
 
-    def list(self) -> list[Project]:
+    def list(self, params: PageParams) -> PageResult[Project]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, name, created_at
                 FROM project.project
-                ORDER BY created_at DESC, id DESC
-                """
+                ORDER BY id DESC
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                {"limit": params.limit, "offset": params.offset},
             ).fetchall()
             counts = _literature_counts(connection, [row["id"] for row in rows])
-        return [self._project(row, counts.get(row["id"], 0)) for row in rows]
+            counted = connection.execute(
+                "SELECT count(*) AS total FROM project.project"
+            ).fetchone()
+        total = 0 if counted is None else counted["total"]
+        return PageResult(
+            items=[self._project(row, counts.get(row["id"], 0)) for row in rows],
+            total=total,
+        )
 
     def _connect(self) -> psycopg.Connection[DictRow]:
         return psycopg.Connection[DictRow].connect(

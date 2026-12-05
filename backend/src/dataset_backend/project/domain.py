@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from dataset_backend.pagination import PageParams, PageResult
+
 
 class ProjectNotFound(Exception):
     def __init__(self, project_id: UUID) -> None:
@@ -23,4 +25,4 @@ class ProjectRepository(Protocol):
 
     def get(self, project_id: UUID) -> Project | None: ...
 
-    def list(self) -> list[Project]: ...
+    def list(self, params: PageParams) -> PageResult[Project]: ...

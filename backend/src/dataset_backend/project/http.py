@@ -1,17 +1,23 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, HTTPException, Path
+from fastapi import APIRouter, Body, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from dataset_backend.errors import (
     INVALID_ID,
+    INVALID_PAGINATION,
     PROJECT_NOT_FOUND,
     ErrorResponse,
     Responses,
     examples,
 )
 from dataset_backend.names import InvalidName
+from dataset_backend.pagination import (
+    InvalidPagination,
+    PagedResponse,
+    page_params,
+)
 from dataset_backend.project.application import ProjectService
 from dataset_backend.project.domain import Project, ProjectNotFound
 
@@ -57,6 +63,10 @@ class ProjectResponse(BaseModel):
     literature_count: Annotated[
         int, Field(description="项目里原始文献的篇数。", examples=[3])
     ]
+
+
+class ProjectListResponse(PagedResponse[ProjectResponse]):
+    """项目列表的分页响应。"""
 
 
 _CREATE_INVALID: Responses = {
@@ -109,15 +119,37 @@ def project_router(service: ProjectService) -> APIRouter:
 
     @router.get(
         "",
-        summary="列出全部项目",
-        response_description="全部项目，按创建时间倒序，新的在前。",
+        summary="列出项目",
+        response_description="这一页的项目，按 id 倒序，新的在前。",
+        responses=INVALID_PAGINATION,
     )
-    def list_projects() -> list[ProjectResponse]:
-        """列出全部项目，按创建时间倒序，新的在前。
+    def list_projects(
+        page: Annotated[
+            int | None, Query(description="页码，从 1 开始。不带就是第 1 页。")
+        ] = None,
+        page_size: Annotated[
+            int | None, Query(description="每页几条。不带就是 20，最大 100。")
+        ] = None,
+    ) -> ProjectListResponse:
+        """列出项目，按 id 倒序，新的在前（id 是 uuid7，前缀带毫秒时间戳）。
 
-        每个项目带 `literature_count`。还没有项目时返回空数组。
+        不带分页参数给第一页 20 条。`total` 是项目的总条数。每个项目带
+        `literature_count`。还没有项目时 `items` 是空数组、`total` 是 0。
+        `page` 超出总页数不报错，`items` 是空数组；`page` 小于 1 或 `page_size`
+        超出 1 到 100 返回 422，`detail` 是 `page must be at least 1` 或
+        `page_size must be between 1 and 100`。
         """
-        return [_json(project) for project in service.list()]
+        try:
+            params = page_params(page, page_size)
+        except InvalidPagination as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        result = service.list(params)
+        return ProjectListResponse(
+            items=[_json(project) for project in result.items],
+            total=result.total,
+            page=params.page,
+            page_size=params.page_size,
+        )
 
     @router.get(
         "/{project_id}",
