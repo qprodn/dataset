@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
-  apiUrl,
   ApiError,
   deleteProjectLiterature,
   errorMessage,
   getProjectLiterature,
   listProjectChunks,
+  literatureOriginalUrl,
   updateProjectLiterature,
   type Chunk,
   type Literature,
@@ -33,6 +33,8 @@ export function ProjectLiteratureDetail() {
 
   useEffect(() => {
     let cancelled = false
+    setChunks(null)
+    setChunksError("")
     getProjectLiterature(projectId, literatureId)
       .then((found) => {
         if (cancelled) return
@@ -125,10 +127,7 @@ export function ProjectLiteratureDetail() {
           <Link className="btn" to={listTo}>
             返回文献
           </Link>
-          <a
-            className="btn"
-            href={apiUrl(`/projects/${projectId}/literature/${literatureId}/original`)}
-          >
+          <a className="btn" href={literatureOriginalUrl(projectId, literatureId)}>
             下载原件
           </a>
           <button className="btn danger" type="button" onClick={() => setConfirming(true)}>
