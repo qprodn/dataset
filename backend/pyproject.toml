@@ -25,6 +25,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["e2e: 通过 HTTP 调用已部署服务的全流程测试，默认不收集，加 --e2e 才跑"]
 
 [tool.pyright]
 pythonVersion = "3.15"
