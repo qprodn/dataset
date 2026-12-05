@@ -981,3 +981,24 @@ tr.is-current:hover td { background: var(--accent-soft); }
 .chunk:target { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 p + h2 { margin-top: 20px; }
+
+.chunks {
+  margin-top: 24px;
+}
+
+.chunks .group-head {
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+
+.chunks .group-head .lead {
+  margin-top: 0;
+}
+
+.chunk-preview {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
