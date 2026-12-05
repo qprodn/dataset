@@ -84,6 +84,23 @@ class Storage:
         )
         return {key: value for key, value in rows}
 
+    def chunk_rows(self, literature_id: str) -> list[tuple[str, str]]:
+        """这篇文献名下的块行 (source_name, content)，没有就是空列表。"""
+        rows = self._select(
+            "SELECT source_name, content FROM chunk.chunk WHERE literature_id = %(id)s::uuid",
+            id=literature_id,
+        )
+        return [(row[0], row[1]) for row in rows]
+
+    def chunk_metadata_count(self, literature_id: str) -> int:
+        """这篇文献名下的块在 metadata 表里的行数。"""
+        rows = self._select(
+            "SELECT count(*) FROM metadata.entry WHERE owner_type = 'chunk'"
+            " AND owner_id = ANY (SELECT id FROM chunk.chunk WHERE literature_id = %(id)s::uuid)",
+            id=literature_id,
+        )
+        return rows[0][0]
+
     def original_record(self, original_id: str) -> OriginalRecord | None:
         rows = self._select(
             "SELECT original_name, media_type, size_bytes, sha256, storage_key"

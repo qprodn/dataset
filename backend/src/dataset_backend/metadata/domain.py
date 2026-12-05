@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+CHUNK = "chunk"
 LITERATURE = "literature"
 
 

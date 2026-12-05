@@ -131,6 +131,83 @@ def test_startup_fails_while_literature_without_a_project_remains(database_url: 
     assert nullable == ("NO",)
 
 
+def test_startup_creates_the_chunk_table(database_url: str) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        columns = connection.execute(
+            """
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'chunk' AND table_name = 'chunk'
+            ORDER BY ordinal_position
+            """
+        ).fetchall()
+        foreign_keys = connection.execute(
+            """
+            SELECT conname FROM pg_constraint
+            WHERE conrelid = 'chunk.chunk'::regclass AND contype = 'f'
+            """
+        ).fetchall()
+
+    assert [column for (column,) in columns] == [
+        "id",
+        "project_id",
+        "literature_id",
+        "source_name",
+        "content",
+        "created_at",
+    ]
+    assert [name for (name,) in foreign_keys] == []
+
+
+def test_startup_widens_the_metadata_owner_type_for_existing_databases(
+    database_url: str,
+) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        # 模拟 0016 时期的老库：约束只认文献。
+        connection.execute(
+            "ALTER TABLE metadata.entry DROP CONSTRAINT entry_owner_type_check"
+        )
+        connection.execute(
+            "ALTER TABLE metadata.entry ADD CONSTRAINT entry_owner_type_check"
+            " CHECK (owner_type IN ('literature'))"
+        )
+
+        apply_schema(database_url)
+        apply_schema(database_url)
+
+        connection.execute(
+            """
+            INSERT INTO metadata.entry (owner_type, owner_id, key, value)
+            VALUES ('chunk', '00000000-0000-7000-8000-000000000001', '段落', '前言')
+            """
+        )
+        remaining = connection.execute(
+            """
+            SELECT count(*) FROM metadata.entry
+            WHERE owner_type = 'chunk'
+              AND owner_id = '00000000-0000-7000-8000-000000000001'
+            """
+        ).fetchone()
+
+    assert remaining == (1,)
+
+
+def test_chunk_table_rejects_a_blank_content(database_url: str) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        with pytest.raises(psycopg.errors.CheckViolation):
+            connection.execute(
+                """
+                INSERT INTO chunk.chunk (
+                    id, project_id, literature_id, source_name, content, created_at
+                ) VALUES (
+                    '00000000-0000-7000-8000-000000000001',
+                    '00000000-0000-7000-8000-000000000002',
+                    '00000000-0000-7000-8000-000000000003',
+                    '给水泵运行规程', '   ', now()
+                )
+                """
+            )
+
+
 def _foreign_keys(connection: psycopg.Connection[Any]) -> list[str]:
     rows = connection.execute(
         """

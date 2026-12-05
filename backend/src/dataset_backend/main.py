@@ -5,6 +5,9 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
+from dataset_backend.chunk.application import ChunkService
+from dataset_backend.chunk.http import chunk_router
+from dataset_backend.chunk.infrastructure import PostgresChunkRepository
 from dataset_backend.file.application import FileService
 from dataset_backend.file.config import build_object_store
 from dataset_backend.file.domain import ObjectStore
@@ -18,7 +21,7 @@ from dataset_backend.project.infrastructure import PostgresProjectRepository
 from dataset_backend.schema import apply_schema
 
 
-DESCRIPTION = """数据集制作的后端接口。现在只有项目和项目里的原始文献两部分；切分、问题、答案和各种导出还没有做成接口。
+DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献和原始文献下的文本块三部分；问题、答案和各种导出还没有做成接口。
 
 **约定**
 
@@ -27,8 +30,8 @@ DESCRIPTION = """数据集制作的后端接口。现在只有项目和项目里
 - 时间都是 UTC，ISO 8601 格式，形如 `2026-12-04T08:00:00.123456+00:00`。
 - 列表接口分页：请求带 `page`（页码，从 1 开始，默认 1）和 `page_size`（每页几条，默认 20，最大 100）；响应是 `{"items": 本页内容, "total": 命中的总条数, "page": 当前页码, "page_size": 本页条数}`。排序一律按 id 倒序：id 是 uuid7，前缀带毫秒时间戳，等于新的在前（同一毫秒里的几条相对顺序不定；id 全序，翻页不重不漏）。`page` 超出总页数不报错，`items` 是空数组、`total` 照常；`page` 小于 1 或 `page_size` 超出 1 到 100 返回 422。
 - 出错时响应体是 `{"detail": ...}`。`detail` 的原文是英文，各接口的说明里列了每种情况和对应的原文：
-  - **404**：编号不存在。别的项目里的文献编号也当作不存在。
-  - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界。
+  - **404**：编号不存在。别的项目里的文献、文本块编号一律当作不存在；一块文本块不属于路径里这篇文献时，也当作不存在。
+  - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白。
 
 **名称和 metadata 的规则**
 
@@ -39,10 +42,11 @@ DESCRIPTION = """数据集制作的后端接口。现在只有项目和项目里
 
 1. `POST /projects` 新建项目
 2. `POST /projects/{project_id}/literature` 往项目里导入原始文献
-3. `GET /projects/{project_id}/literature` 检索
-4. `GET /projects/{project_id}/literature/{literature_id}/original` 取原件
-5. `PATCH /projects/{project_id}/literature/{literature_id}` 改名称或文献 metadata
-6. `DELETE /projects/{project_id}/literature/{literature_id}` 删除
+3. `POST /projects/{project_id}/literature/{literature_id}/chunks` 上传这篇文献的全部文本块
+4. `GET /projects/{project_id}/literature/{literature_id}/chunks` 列出这些文本块
+5. `GET /projects/{project_id}/literature/{literature_id}/original` 取原件
+6. `PATCH /projects/{project_id}/literature/{literature_id}` 改名称或文献 metadata
+7. `DELETE /projects/{project_id}/literature/{literature_id}` 删除（默认连带删它的文本块）
 """
 
 TAGS = [
@@ -52,7 +56,11 @@ TAGS = [
     },
     {
         "name": "原始文献",
-        "description": "原始文献只属于一个项目，导入、检索、取原件、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。",
+        "description": "原始文献只属于一个项目，导入、检索、取原件、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。删除默认连带删它的文本块，也可以选择保留。",
+    },
+    {
+        "name": "文本块",
+        "description": "文本块由外部程序切好，整批上传到一篇原始文献下面，重传整组覆盖。列出和取单块都在文献内做；删除文献默认连带删块，也可以选择保留，保留的块记着上传时的来源文献名称。",
     },
     {"name": "健康检查", "description": "探活。"},
 ]
@@ -68,6 +76,7 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     files = FileService(PostgresObjectRepository(database_url), object_store)
     project = ProjectService(PostgresProjectRepository(database_url))
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
+    chunks = ChunkService(PostgresChunkRepository(database_url), literature)
     app = FastAPI(
         title="数据集制作 API",
         description=DESCRIPTION,
@@ -76,6 +85,7 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     )
     app.state.database_url = database_url
     app.include_router(literature_router(literature), tags=["原始文献"])
+    app.include_router(chunk_router(chunks), tags=["文本块"])
     app.include_router(project_router(project), tags=["项目"])
 
     @app.get(

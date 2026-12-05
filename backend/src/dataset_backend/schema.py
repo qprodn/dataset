@@ -6,6 +6,7 @@ class LiteratureWithoutProject(Exception):
 
 
 SCHEMA_SQL = """
+CREATE SCHEMA IF NOT EXISTS chunk;
 CREATE SCHEMA IF NOT EXISTS file;
 CREATE SCHEMA IF NOT EXISTS literature;
 CREATE SCHEMA IF NOT EXISTS metadata;
@@ -46,12 +47,36 @@ CREATE TABLE IF NOT EXISTS metadata.entry (
     owner_id uuid NOT NULL,
     key text NOT NULL,
     value text NOT NULL,
-    CONSTRAINT entry_owner_type_check CHECK (owner_type IN ('literature')),
+    CONSTRAINT entry_owner_type_check CHECK (owner_type IN ('literature', 'chunk')),
     CONSTRAINT entry_pkey PRIMARY KEY (owner_type, owner_id, key)
 );
 
 CREATE INDEX IF NOT EXISTS entry_search_idx
     ON metadata.entry (owner_type, key, value);
+
+-- Databases from before chunks get the wider owner type here (see ADR 0016).
+-- A CHECK constraint cannot be altered in place, so drop and re-add it; the
+-- drop makes the re-add safe to repeat on every startup.
+ALTER TABLE metadata.entry DROP CONSTRAINT IF EXISTS entry_owner_type_check;
+ALTER TABLE metadata.entry ADD CONSTRAINT entry_owner_type_check
+    CHECK (owner_type IN ('literature', 'chunk'));
+
+-- Chunks are split and uploaded by the external program, one batch per
+-- literature (see ADR 0019). The application enforces that every chunk
+-- belongs to the literature's project; the database keeps no foreign keys.
+-- Deleting a literature removes its chunks by default, or keeps them with the
+-- literature name recorded at upload time (see ADR 0018).
+CREATE TABLE IF NOT EXISTS chunk.chunk (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    literature_id uuid NOT NULL,
+    source_name text NOT NULL,
+    content text NOT NULL CHECK (length(btrim(content)) > 0),
+    created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS chunk_literature_idx
+    ON chunk.chunk (literature_id);
 
 -- Databases from before ADR 0018 get the owning project here, still optional;
 -- apply_schema then refuses to start while project-less literature remain.

@@ -7,6 +7,16 @@ export type Literature = {
   updated_at: string
 }
 
+export type Chunk = {
+  id: string
+  project_id: string
+  literature_id: string
+  source_name: string
+  content: string
+  metadata: Record<string, string>
+  created_at: string
+}
+
 export type Project = {
   id: string
   name: string
@@ -50,6 +60,15 @@ export async function getProjectLiterature(
   id: string,
 ): Promise<Literature> {
   return readJson(await request(`/projects/${projectId}/literature/${id}`))
+}
+
+export async function listProjectChunks(
+  projectId: string,
+  literatureId: string,
+): Promise<Chunk[]> {
+  return readJson(
+    await request(`/projects/${projectId}/literature/${literatureId}/chunks`),
+  )
 }
 
 export async function importLiterature(
@@ -106,13 +125,21 @@ export async function getProject(id: string): Promise<Project> {
   return readJson(await request(`/projects/${id}`))
 }
 
-// 接口请求都带上站点的基础路径（见 vite.config.ts 的 base）和接口入口 /api，页面地址不带 /api。
+// 接口地址都带上站点的基础路径（见 vite.config.ts 的 base）和接口入口 /api，页面地址不带 /api。
 const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "")
+
+export function apiUrl(path: string): string {
+  return `${BASE_PATH}/api${path}`
+}
+
+export function literatureOriginalUrl(projectId: string, literatureId: string): string {
+  return apiUrl(`/projects/${projectId}/literature/${literatureId}/original`)
+}
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
-    response = await fetch(`${BASE_PATH}/api${path}`, init)
+    response = await fetch(apiUrl(path), init)
   } catch {
     throw new ApiError("现在连不上后端", 0)
   }

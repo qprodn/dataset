@@ -52,3 +52,30 @@ def test_download_is_documented_like_taking_one_literature(
     }
     # 取一篇文献只给原件编号，要指向取原件。
     assert "取原件" in literature["description"]
+
+
+_CHUNKS = "/projects/{project_id}/literature/{literature_id}/chunks"
+_ONE_CHUNK = "/projects/{project_id}/literature/{literature_id}/chunks/{chunk_id}"
+
+
+def test_chunk_routes_are_documented_in_their_own_group(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    upload = paths[_CHUNKS]["post"]
+    listed = paths[_CHUNKS]["get"]
+    one = paths[_ONE_CHUNK]["get"]
+    one_literature = paths[_ONE_LITERATURE]["get"]
+
+    assert upload["tags"] == listed["tags"] == one["tags"] == ["文本块"]
+    assert upload["summary"] == "上传一篇文献的全部文本块"
+    assert listed["summary"] == "列出一篇文献的全部文本块"
+    assert one["summary"] == "取一块文本块"
+    # 传块和列块的路径参数说明与取一篇文献逐字相同（同一个 Annotated 类型）。
+    assert upload["parameters"] == one_literature["parameters"]
+    assert listed["parameters"] == one_literature["parameters"]
+    # 取单块多一个块编号参数，编号不是 UUID 的响应复用同一组。
+    assert [parameter["name"] for parameter in one["parameters"]] == [
+        "project_id",
+        "literature_id",
+        "chunk_id",
+    ]
+    assert one["responses"]["422"] == one_literature["responses"]["422"]

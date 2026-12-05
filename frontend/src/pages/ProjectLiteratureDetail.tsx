@@ -5,12 +5,16 @@ import {
   deleteProjectLiterature,
   errorMessage,
   getProjectLiterature,
+  listProjectChunks,
+  literatureOriginalUrl,
   updateProjectLiterature,
+  type Chunk,
   type Literature,
 } from "../api"
 import { MetadataFields } from "../MetadataFields"
+import { downloadText, safeFileName } from "../download"
 import { literaturePath } from "../literatureSearch"
-import { metadataFromRows, rowsFromMetadata, type MetaRow } from "../metadata"
+import { formatMetadata, metadataFromRows, rowsFromMetadata, type MetaRow } from "../metadata"
 
 export function ProjectLiteratureDetail() {
   const { projectId = "", literatureId = "" } = useParams()
@@ -18,6 +22,8 @@ export function ProjectLiteratureDetail() {
   const [searchParams] = useSearchParams()
   const listTo = literaturePath(`/projects/${projectId}/literature`, searchParams)
   const [literature, setLiterature] = useState<Literature | null>(null)
+  const [chunks, setChunks] = useState<Chunk[] | null>(null)
+  const [chunksError, setChunksError] = useState("")
   const [missing, setMissing] = useState(false)
   const [name, setName] = useState("")
   const [rows, setRows] = useState<MetaRow[]>([{ key: "", value: "" }])
@@ -27,6 +33,8 @@ export function ProjectLiteratureDetail() {
 
   useEffect(() => {
     let cancelled = false
+    setChunks(null)
+    setChunksError("")
     getProjectLiterature(projectId, literatureId)
       .then((found) => {
         if (cancelled) return
@@ -41,6 +49,13 @@ export function ProjectLiteratureDetail() {
           return
         }
         setError(errorMessage(caught))
+      })
+    listProjectChunks(projectId, literatureId)
+      .then((found) => {
+        if (!cancelled) setChunks(found)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setChunksError(errorMessage(caught))
       })
     return () => {
       cancelled = true
@@ -112,6 +127,9 @@ export function ProjectLiteratureDetail() {
           <Link className="btn" to={listTo}>
             返回文献
           </Link>
+          <a className="btn" href={literatureOriginalUrl(projectId, literatureId)}>
+            下载原件
+          </a>
           <button className="btn danger" type="button" onClick={() => setConfirming(true)}>
             删除
           </button>
@@ -156,6 +174,52 @@ export function ProjectLiteratureDetail() {
           </div>
         </section>
       ) : null}
+      <section className="chunks">
+        <div className="group-head">
+          <h2>文本块</h2>
+          {chunks !== null ? <span className="lead">共 {chunks.length} 块</span> : null}
+        </div>
+        {chunksError ? <p className="miss">{chunksError}</p> : null}
+        {chunks === null && chunksError === "" ? <p className="lead">正在读取文本块。</p> : null}
+        {chunks !== null && chunks.length === 0 ? (
+          <p className="lead">这篇文献还没有文本块。</p>
+        ) : null}
+        {chunks !== null && chunks.length > 0 ? (
+          <div className="table-card">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">正文</th>
+                  <th scope="col">文本块 metadata</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chunks.map((chunk) => (
+                  <tr key={chunk.id}>
+                    <td className="chunk-preview">{chunk.content}</td>
+                    <td>{formatMetadata(chunk.metadata)}</td>
+                    <td>
+                      <button
+                        className="btn"
+                        type="button"
+                        onClick={() =>
+                          downloadText(
+                            `${safeFileName(chunk.source_name)}-${chunk.id}.txt`,
+                            chunk.content,
+                          )
+                        }
+                      >
+                        下载
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
     </>
   )
 }

@@ -71,6 +71,12 @@ class Workspace:
     def original_path(self, literature_id: str) -> str:
         return f"{self.one_path(literature_id)}/original"
 
+    def chunks_path(self, literature_id: str) -> str:
+        return f"{self.one_path(literature_id)}/chunks"
+
+    def chunk_path(self, literature_id: str, chunk_id: str) -> str:
+        return f"{self.chunks_path(literature_id)}/{chunk_id}"
+
     def import_literature(
         self,
         name: str,
