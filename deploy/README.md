@@ -40,7 +40,8 @@ ssh tx1 'sudo mkdir -p /opt/dataset && sudo chown ubuntu:ubuntu /opt/dataset'
 rsync -a --delete \
   --exclude .git --exclude node_modules --exclude .venv --exclude __pycache__ \
   --exclude .pytest_cache --exclude .ruff_cache --exclude frontend/dist --exclude prototype \
-  --exclude .DS_Store --exclude .zcode --exclude 'deploy/.env' \
+  --exclude .DS_Store --exclude .zcode --exclude .claude \
+  --exclude 'deploy/.env' --exclude 'backend/.env.e2e' \
   ./ tx1:/opt/dataset/
 
 # 服务器：写 .env、初始化、构建启动
