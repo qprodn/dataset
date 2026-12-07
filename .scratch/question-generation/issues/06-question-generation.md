@@ -14,7 +14,7 @@
 
 **Blocked by:** 03: 模型客户端与连通性测试、04: GA 对接口、05: 问题增删改查与项目级文本块列表
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 无启用对：一次模型调用；问题 `ga_pair_id` 为空；题数 = count。
 - [ ] 有 2 个启用对：两次调用；每对 `count` 题；`ga_pair_id` 分别写对；总数 = count × 2。
