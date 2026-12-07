@@ -17,6 +17,43 @@ export type Chunk = {
   created_at: string
 }
 
+// 项目级块列表比单篇文献的块多两个字段：问题数和当前文献名称。
+export type ProjectChunk = Chunk & {
+  question_count: number
+  literature_name: string | null
+}
+
+export type QuestionGaPair = {
+  id: string
+  genre_title: string
+  audience_title: string
+}
+
+export type Question = {
+  id: string
+  project_id: string
+  chunk_id: string
+  text: string
+  ga_pair: QuestionGaPair | null
+  source_name: string
+  literature_name: string | null
+  created_at: string
+}
+
+// 一次生成里某一对 GA 的结果；没有启用对时接口返回空数组。
+export type GeneratedPair = {
+  ga_pair_id: string | null
+  ok: boolean
+  error: string | null
+}
+
+export type QuestionGeneration = {
+  questions: Question[]
+  pairs: GeneratedPair[]
+  requested_count: number
+  created_count: number
+}
+
 export type Project = {
   id: string
   name: string
@@ -133,6 +170,76 @@ export async function listProjectChunks(
   return readJson(
     await request(`/projects/${projectId}/literature/${literatureId}/chunks`),
   )
+}
+
+// 项目级块列表：跨文献，按文献编号和块编号升序；has_questions=false 只看还没有问题的块。
+export async function listProjectChunksPaged(
+  projectId: string,
+  params?: URLSearchParams,
+): Promise<Paged<ProjectChunk>> {
+  const query = params?.toString() ?? ""
+  const suffix = query === "" ? "" : `?${query}`
+  return readJson(await request(`/projects/${projectId}/chunks${suffix}`))
+}
+
+// 问题列表：按 id 升序；literature_id / chunk_id / q 可以组合。
+export async function listQuestions(
+  projectId: string,
+  params?: URLSearchParams,
+): Promise<Paged<Question>> {
+  const query = params?.toString() ?? ""
+  const suffix = query === "" ? "" : `?${query}`
+  return readJson(await request(`/projects/${projectId}/questions${suffix}`))
+}
+
+// count 为 null 时不带这个键，由服务端按块的正文长度算。
+export async function generateQuestions(
+  projectId: string,
+  chunkId: string,
+  count: number | null,
+): Promise<QuestionGeneration> {
+  return readJson(
+    await request(`/projects/${projectId}/chunks/${chunkId}/questions/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(count === null ? {} : { count }),
+    }),
+  )
+}
+
+export async function createQuestion(
+  projectId: string,
+  chunkId: string,
+  text: string,
+): Promise<Question> {
+  return readJson(
+    await request(`/projects/${projectId}/questions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chunk_id: chunkId, text }),
+    }),
+  )
+}
+
+export async function updateQuestion(
+  projectId: string,
+  questionId: string,
+  text: string,
+): Promise<Question> {
+  return readJson(
+    await request(`/projects/${projectId}/questions/${questionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
+  )
+}
+
+export async function deleteQuestion(
+  projectId: string,
+  questionId: string,
+): Promise<void> {
+  await request(`/projects/${projectId}/questions/${questionId}`, { method: "DELETE" })
 }
 
 export async function importLiterature(
