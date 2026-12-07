@@ -64,7 +64,13 @@ def test_project_detail_has_every_field(workspace: Workspace) -> None:
         workspace.api.get(f"/projects/{workspace.project_id}"), 200
     ).json()
 
-    assert set(project) == {"id", "name", "created_at", "literature_count"}
+    assert set(project) == {
+        "id",
+        "name",
+        "created_at",
+        "literature_count",
+        "selected_model_id",
+    }
     assert project["id"] == workspace.project_id
     assert project["name"] == TEST_PROJECT_NAME
     assert when(project["created_at"]).utcoffset() == timedelta(0)
@@ -80,7 +86,13 @@ def test_project_list_returns_the_first_page_by_default(workspace: Workspace) ->
     assert 1 <= len(page["items"]) <= 20
     assert page["total"] >= len(page["items"])
     for item in page["items"]:
-        assert set(item) == {"id", "name", "created_at", "literature_count"}
+        assert set(item) == {
+            "id",
+            "name",
+            "created_at",
+            "literature_count",
+            "selected_model_id",
+        }
     assert ids(page["items"]) == sorted(ids(page["items"]), reverse=True)
 
 

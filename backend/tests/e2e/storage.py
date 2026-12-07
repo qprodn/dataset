@@ -42,6 +42,27 @@ class Snapshot:
     objects: int
 
 
+@dataclass(frozen=True)
+class GaPairRow:
+    """一条 GA 对的核对用字段，按 pair_number 排序。"""
+
+    id: str
+    pair_number: int
+    genre_title: str
+    audience_title: str
+    is_active: bool
+
+
+@dataclass(frozen=True)
+class QuestionRow:
+    """一条问题的核对用字段。`ga_pair_id` 为 None 表示没有归属。"""
+
+    id: str
+    chunk_id: str
+    text: str
+    ga_pair_id: str | None
+
+
 class Storage:
     def __init__(self, config: StorageConfig) -> None:
         self._database_url = config.database_url
@@ -87,7 +108,8 @@ class Storage:
     def chunk_rows(self, literature_id: str) -> list[tuple[str, str]]:
         """这篇文献名下的块行 (source_name, content)，没有就是空列表。"""
         rows = self._select(
-            "SELECT source_name, content FROM chunk.chunk WHERE literature_id = %(id)s::uuid",
+            "SELECT source_name, content FROM chunk.chunk WHERE literature_id = %(id)s::uuid"
+            " ORDER BY id",
             id=literature_id,
         )
         return [(row[0], row[1]) for row in rows]
@@ -100,6 +122,66 @@ class Storage:
             id=literature_id,
         )
         return rows[0][0]
+
+    def ga_pair_rows(self, literature_id: str) -> list[GaPairRow]:
+        """这篇文献的 GA 对，按 pair_number 升序。"""
+        rows = self._select(
+            "SELECT id, pair_number, genre_title, audience_title, is_active"
+            " FROM literature.ga_pair WHERE literature_id = %(id)s::uuid"
+            " ORDER BY pair_number",
+            id=literature_id,
+        )
+        return [
+            GaPairRow(
+                id=str(row[0]),
+                pair_number=row[1],
+                genre_title=row[2],
+                audience_title=row[3],
+                is_active=row[4],
+            )
+            for row in rows
+        ]
+
+    def question_rows(self, literature_id: str) -> list[QuestionRow]:
+        """这篇文献的块上的问题，按 id 升序（问题列表的顺序）。"""
+        rows = self._select(
+            """
+            SELECT question.id, question.chunk_id, question.text, question.ga_pair_id
+            FROM question.question AS question
+            JOIN chunk.chunk AS chunk ON chunk.id = question.chunk_id
+            WHERE chunk.literature_id = %(id)s::uuid
+            ORDER BY question.id
+            """,
+            id=literature_id,
+        )
+        return [_question_row(row) for row in rows]
+
+    def question_row(self, question_id: str) -> QuestionRow | None:
+        """一条问题；不存在返回 None。"""
+        rows = self._select(
+            "SELECT id, chunk_id, text, ga_pair_id"
+            " FROM question.question WHERE id = %(id)s::uuid",
+            id=question_id,
+        )
+        return None if not rows else _question_row(rows[0])
+
+    def question_count_of_chunk(self, chunk_id: str) -> int:
+        """一块文本块现在有几条问题。"""
+        rows = self._select(
+            "SELECT count(*) FROM question.question WHERE chunk_id = %(id)s::uuid",
+            id=chunk_id,
+        )
+        return rows[0][0]
+
+    def setting_value(self, project_id: str, key: str) -> str | None:
+        """项目的一条设置覆盖值；没自定义就是 None。"""
+        rows = self._select(
+            "SELECT value FROM project.setting"
+            " WHERE project_id = %(project_id)s::uuid AND key = %(key)s",
+            project_id=project_id,
+            key=key,
+        )
+        return None if not rows else rows[0][0]
 
     def original_record(self, original_id: str) -> OriginalRecord | None:
         rows = self._select(
@@ -178,3 +260,13 @@ class Storage:
                 return None
             raise
         return response["Body"].read()
+
+
+def _question_row(row: tuple[Any, ...]) -> QuestionRow:
+    question_id, chunk_id, text, ga_pair_id = row
+    return QuestionRow(
+        id=str(question_id),
+        chunk_id=str(chunk_id),
+        text=text,
+        ga_pair_id=None if ga_pair_id is None else str(ga_pair_id),
+    )

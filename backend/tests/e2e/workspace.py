@@ -77,6 +77,51 @@ class Workspace:
     def chunk_path(self, literature_id: str, chunk_id: str) -> str:
         return f"{self.chunks_path(literature_id)}/{chunk_id}"
 
+    @property
+    def models_path(self) -> str:
+        return f"/projects/{self.project_id}/models"
+
+    def model_path(self, model_id: str) -> str:
+        return f"{self.models_path}/{model_id}"
+
+    def model_test_path(self, model_id: str) -> str:
+        return f"{self.model_path(model_id)}/test"
+
+    @property
+    def selected_model_path(self) -> str:
+        return f"/projects/{self.project_id}/selected-model"
+
+    @property
+    def settings_path(self) -> str:
+        return f"/projects/{self.project_id}/settings"
+
+    @property
+    def question_prompt_path(self) -> str:
+        return f"{self.settings_path}/question-prompt"
+
+    @property
+    def questions_path(self) -> str:
+        return f"/projects/{self.project_id}/questions"
+
+    def question_path(self, question_id: str) -> str:
+        return f"{self.questions_path}/{question_id}"
+
+    def questions_generate_path(self, chunk_id: str) -> str:
+        return f"/projects/{self.project_id}/chunks/{chunk_id}/questions/generate"
+
+    @property
+    def project_chunks_path(self) -> str:
+        return f"/projects/{self.project_id}/chunks"
+
+    def ga_pairs_path(self, literature_id: str) -> str:
+        return f"{self.one_path(literature_id)}/ga-pairs"
+
+    def ga_pair_path(self, literature_id: str, ga_pair_id: str) -> str:
+        return f"{self.ga_pairs_path(literature_id)}/{ga_pair_id}"
+
+    def ga_pairs_generate_path(self, literature_id: str) -> str:
+        return f"{self.ga_pairs_path(literature_id)}/generate"
+
     def import_literature(
         self,
         name: str,
@@ -149,22 +194,60 @@ class Workspace:
         project = self.api.expect(self.api.get(f"/projects/{self.project_id}"), 200).json()
         return project["literature_count"]
 
+    def models(self) -> list[Json]:
+        return self.api.expect(self.api.get(self.models_path), 200).json()
+
+    def settings(self) -> Json:
+        return self.api.expect(self.api.get(self.settings_path), 200).json()
+
+    def questions(
+        self,
+        *,
+        literature_id: str | None = None,
+        chunk_id: str | None = None,
+        q: str | None = None,
+    ) -> list[Json]:
+        """按条件取完问题列表的所有页。"""
+        params: list[tuple[str, str]] = []
+        if literature_id is not None:
+            params.append(("literature_id", literature_id))
+        if chunk_id is not None:
+            params.append(("chunk_id", chunk_id))
+        if q is not None:
+            params.append(("q", q))
+        return items_on_all_pages(self.api, self.questions_path, params)
+
+    def delete_questions_of(self, literature_id: str) -> int:
+        """删掉这篇文献的块上的全部问题，返回删了几条。"""
+        found = self.questions(literature_id=literature_id)
+        for question in found:
+            self.api.expect(
+                self.api.delete(self.question_path(question["id"])), 204
+            )
+        return len(found)
+
     def sweep_leftovers(self) -> int:
-        """把测试项目里名称以 e2e- 开头的文献全部删掉，返回删了几篇。"""
+        """把测试项目里名称以 e2e- 开头的文献和模型清掉，返回删了几篇文献。"""
         found = self.search_all(name=NAME_PREFIX)
         leftovers = [item for item in found if item["name"].startswith(NAME_PREFIX)]
         for item in leftovers:
+            self.delete_questions_of(item["id"])
             self.deleted(item["id"])
+        for model in self.models():
+            if model["name"].startswith(NAME_PREFIX):
+                self.api.expect(self.api.delete(self.model_path(model["id"])), 204)
         return len(leftovers)
 
 
 class Case:
-    """一个用例：它建的文献都记在这里，用例成功就删掉，失败就留着现场。"""
+    """一个用例：它建的文献、模型和问题都记在这里，用例成功就删掉，失败就留着现场。"""
 
     def __init__(self, space: Workspace, label: str) -> None:
         self.space = space
         self.label = label
         self._created: list[str] = []
+        self._models: list[str] = []
+        self._questions: list[str] = []
 
     def name(self, suffix: str = "") -> str:
         """这个用例建的文献的名称，带本次运行的标识；同一个用例建几篇时用 suffix 区分。"""
@@ -194,9 +277,71 @@ class Case:
         response = self.import_literature(name, filename, body, metadata)
         return self.space.api.expect(response, 201).json()
 
+    def create_model(
+        self,
+        *,
+        name: str,
+        base_url: str = "http://127.0.0.1:9/v1",
+        api_key: str = "sk-e2e-only-in-config",
+        model_name: str = "e2e-model",
+    ) -> httpx.Response:
+        """给测试项目加一个模型，返回原始响应；新建成功的记下来。"""
+        response = self.space.api.post(
+            self.space.models_path,
+            json={
+                "name": name,
+                "base_url": base_url,
+                "api_key": api_key,
+                "model_name": model_name,
+            },
+        )
+        if response.status_code == 201:
+            self._models.append(response.json()["id"])
+        return response
+
+    def model(
+        self,
+        *,
+        name: str,
+        base_url: str = "http://127.0.0.1:9/v1",
+        api_key: str = "sk-e2e-only-in-config",
+        model_name: str = "e2e-model",
+    ) -> Json:
+        """加一个模型，要求返回 201，给出响应里的模型。"""
+        response = self.create_model(
+            name=name, base_url=base_url, api_key=api_key, model_name=model_name
+        )
+        return self.space.api.expect(response, 201).json()
+
+    def create_question(
+        self, chunk_id: str, text: str
+    ) -> httpx.Response:
+        """手写一条问题，返回原始响应；新建成功的记下来。"""
+        response = self.space.api.post(
+            self.space.questions_path, json={"chunk_id": chunk_id, "text": text}
+        )
+        if response.status_code == 201:
+            self._questions.append(response.json()["id"])
+        return response
+
+    def question(self, chunk_id: str, text: str) -> Json:
+        """手写一条问题，要求返回 201，给出响应里的问题。"""
+        response = self.create_question(chunk_id, text)
+        return self.space.api.expect(response, 201).json()
+
     def clean_up(self) -> None:
-        """删掉这个用例建的、还在的文献；用例自己已经删掉的（404）不算错。"""
+        """删掉这个用例建的、还在的问题、模型和文献；用例自己已经删掉的不算错。"""
+        for question_id in self._questions:
+            response = self.space.api.delete(self.space.question_path(question_id))
+            if response.status_code != 404:
+                self.space.api.expect(response, 204)
+        for model_id in self._models:
+            response = self.space.api.delete(self.space.model_path(model_id))
+            if response.status_code != 404:
+                self.space.api.expect(response, 204)
         for literature_id in self._created:
+            # 用例可能没删问题就直接删文献；清理时先删问题，保证文献能删掉。
+            self.space.delete_questions_of(literature_id)
             response = self.space.delete(literature_id)
             if response.status_code != 404:
                 self.space.api.expect(response, 204)
