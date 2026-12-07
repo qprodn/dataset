@@ -32,7 +32,7 @@ from dataset_backend.question.infrastructure import PostgresQuestionRepository
 from dataset_backend.schema import apply_schema
 
 
-DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块、项目的问题生成设置和模型配置，以及挂在文献上的 GA 对（体裁与受众对）；问题生成、答案和各种导出还没有做成接口。
+DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块、项目的问题生成设置和模型配置、挂在文献上的 GA 对（体裁与受众对），以及单块问题生成；答案和各种导出还没有做成接口。
 
 **约定**
 
@@ -45,6 +45,7 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
   - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白、GA 对的标题是空的、文献没有文本块、没有选中模型。
   - **502**：上游模型调用失败：鉴权被拒、服务端错误、连不上。`detail` 只带上游状态码和简短原因，不带请求体和密钥。GA 对生成和连通性测试的超时也按 502 报。
   - **504**：上游模型超时。问题生成按这个报；GA 对生成和连通性测试的超时按 502 报。
+- **问题生成**：每个启用的 GA 对调一次模型，题数是 `count` 乘以启用对数（没有启用对时调一次）；每对独立落库，解析失败重试一次，部分对失败仍返回 201 并在 `pairs` 里标出，全部失败才 502。生成即落库，没有预览。
 
 **名称和 metadata 的规则**
 
@@ -68,6 +69,7 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 13. `GET /projects/{project_id}/literature?without_ga_pairs=true` 找还没有 GA 对的文献
 14. `GET /projects/{project_id}/chunks` 看项目里所有文本块和它们的问题数
 15. `POST /projects/{project_id}/questions` 手写问题；`GET /projects/{project_id}/questions` 列问题和筛问题
+16. `POST /projects/{project_id}/chunks/{chunk_id}/questions/generate` 给一块文本块生成问题
 """
 
 TAGS = [
@@ -89,7 +91,7 @@ TAGS = [
     },
     {
         "name": "问题",
-        "description": "问题挂在文本块上，属于项目。可以手写、改文本、删除和按文献/文本块/关键词筛；生成接口在后面的版本加。问题列表按 id 升序，是全站倒序约定的例外。",
+        "description": "问题挂在文本块上，属于项目。可以给一块文本块按 GA 对生成问题，也可以手写、改文本、删除和按文献/文本块/关键词筛。生成即落库；每对独立，部分对失败仍返回已生成的问题。问题列表按 id 升序，是全站倒序约定的例外。",
     },
     {
         "name": "模型配置",
@@ -113,8 +115,9 @@ def create_app(
     files = FileService(PostgresObjectRepository(database_url), object_store)
     project = ProjectService(PostgresProjectRepository(database_url))
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
+    chunk_repository = PostgresChunkRepository(database_url)
     chunks = ChunkService(
-        PostgresChunkRepository(database_url), literature, project
+        chunk_repository, literature, project
     )
     llm_clients = llm_client_factory or OpenAiLlmClientFactory()
     model_repository = PostgresModelRepository(database_url)
@@ -123,9 +126,17 @@ def create_app(
         project,
         llm_clients,
     )
-    questions = QuestionService(PostgresQuestionRepository(database_url), project)
+    ga_pair_repository = PostgresGaPairRepository(database_url)
+    questions = QuestionService(
+        PostgresQuestionRepository(database_url),
+        project,
+        chunk_repository,
+        ga_pair_repository,
+        model_repository,
+        llm_clients,
+    )
     ga_pairs = GaPairService(
-        PostgresGaPairRepository(database_url),
+        ga_pair_repository,
         literature,
         chunks,
         project,

@@ -98,6 +98,22 @@ class PostgresChunkRepository:
             metadata = load_entries(connection, _owner(chunk_id))
         return self._chunk(row, metadata)
 
+    def get_in_project(self, project_id: UUID, chunk_id: UUID) -> Chunk | None:
+        """Look a chunk up by project alone, for routes without a literature id."""
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT id, project_id, literature_id, source_name, content, created_at
+                FROM chunk.chunk
+                WHERE project_id = %(project_id)s AND id = %(chunk_id)s
+                """,
+                {"project_id": project_id, "chunk_id": chunk_id},
+            ).fetchone()
+            if row is None:
+                return None
+            metadata = load_entries(connection, _owner(chunk_id))
+        return self._chunk(row, metadata)
+
     def list_project(
         self, project_id: UUID, query: ChunkQuery, params: PageParams
     ) -> PageResult[ProjectChunk]:

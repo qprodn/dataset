@@ -13,6 +13,7 @@ from dataset_backend.errors import (
     Responses,
     examples,
 )
+from dataset_backend.ga.domain import ModelNotSelected
 from dataset_backend.literature.http import ProjectId
 from dataset_backend.pagination import (
     InvalidPagination,
@@ -23,13 +24,18 @@ from dataset_backend.project.domain import ProjectNotFound
 from dataset_backend.question.application import QuestionService
 from dataset_backend.question.domain import (
     GaPairSummary,
+    GeneratedPairStatus,
+    InvalidQuestionCount,
     InvalidQuestionText,
+    QuestionGeneration,
+    QuestionGenerationFailed,
     QuestionNotFound,
     QuestionQuery,
     QuestionView,
 )
 
 QuestionId = Annotated[UUID, Path(description="问题编号。")]
+ChunkId = Annotated[UUID, Path(description="文本块编号。")]
 
 QUESTION_NOT_FOUND: Responses = {
     404: {
@@ -131,6 +137,78 @@ class QuestionListResponse(PagedResponse[QuestionResponse]):
     """问题列表的分页响应。"""
 
 
+class QuestionGenerateRequest(BaseModel):
+    """给一块文本块生成问题的请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: Annotated[
+        object | None,
+        Field(
+            description="每套要生成几个问题，整数 1 到 50。不带时按块的正文长度算：max(1, ceil(字数 / 240))，再夹在 1 到 50。",
+            examples=[3],
+        ),
+    ] = None
+
+
+GenerateBody = Annotated[
+    QuestionGenerateRequest,
+    Body(
+        openapi_examples={
+            "按字数自动算": {"value": {}},
+            "指定三题": {"value": {"count": 3}},
+        }
+    ),
+]
+
+
+class GeneratedPairResponse(BaseModel):
+    """一次生成里某一对 GA 的结果；没有启用对时 `pairs` 是空数组。"""
+
+    ga_pair_id: Annotated[
+        UUID | None,
+        Field(
+            description="这一批问题归属的 GA 对。没有启用对时不会出现这种状态。",
+            examples=["019b3f60-3c3a-7cc1-9d2e-5f8a1b2c3d60"],
+        ),
+    ]
+    ok: Annotated[
+        bool, Field(description="这一对是否成功。", examples=[True])
+    ]
+    error: Annotated[
+        str | None,
+        Field(
+            description="这一对失败的原因；成功时是 null。",
+            examples=["upstream model request timed out"],
+        ),
+    ]
+
+
+class QuestionGenerationResponse(BaseModel):
+    """一次单块问题生成的结果。"""
+
+    questions: Annotated[
+        list[QuestionResponse],
+        Field(description="这次实际创建的问题，按生成顺序排列。"),
+    ]
+    pairs: Annotated[
+        list[GeneratedPairResponse],
+        Field(
+            description="每一对 GA 的结果，按 pair_number 升序；没有启用对时是空数组。"
+        ),
+    ]
+    requested_count: Annotated[
+        int,
+        Field(
+            description="这次一共向模型要了多少题：count 乘以调用次数（启用对数，没有对时是 1）。",
+            examples=[6],
+        ),
+    ]
+    created_count: Annotated[
+        int, Field(description="这次实际落库的问题条数。", examples=[5])
+    ]
+
+
 class QuestionCreate(BaseModel):
     """手写新增一条问题的请求体。"""
 
@@ -212,6 +290,45 @@ _CREATE_NOT_FOUND: Responses = {
 }
 
 
+_GENERATE_INVALID: Responses = {
+    422: {
+        "description": "请求体没通过校验（`count` 不是整数或带了别的键，`detail` 是数组），或者违反了规则（`detail` 是一句话）：项目没有选中模型、`count` 不在 1 到 50。检查顺序见接口说明。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "没有选中模型": {"detail": "no model is selected"},
+                "题数越界": {
+                    "detail": "count must be an integer between 1 and 50"
+                },
+            }
+        ),
+    }
+}
+
+_GENERATE_UPSTREAM: Responses = {
+    502: {
+        "description": "所有对都失败：上游模型调用失败，或者返回的内容解析不出字符串数组。`detail` 不带请求体和密钥。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "上游失败": {"detail": "upstream model failed (status 500)"},
+                "解析不出": {"detail": "model output is not a JSON string array"},
+            }
+        ),
+    }
+}
+
+_GENERATE_TIMEOUT: Responses = {
+    504: {
+        "description": "所有对都因为上游模型超时而失败。",
+        "model": ErrorResponse,
+        "content": examples(
+            {"上游超时": {"detail": "upstream model request timed out"}}
+        ),
+    }
+}
+
+
 def question_router(service: QuestionService) -> APIRouter:
     router = APIRouter(prefix="/projects")
 
@@ -280,6 +397,53 @@ def question_router(service: QuestionService) -> APIRouter:
             page=params.page,
             page_size=params.page_size,
         )
+
+    @router.post(
+        "/{project_id}/chunks/{chunk_id}/questions/generate",
+        status_code=201,
+        summary="给一块文本块生成问题",
+        response_description="这次创建的问题、每一对 GA 的结果和请求数/实际数。",
+        responses=_CREATE_NOT_FOUND | _GENERATE_INVALID | _GENERATE_UPSTREAM | _GENERATE_TIMEOUT | INVALID_ID,
+    )
+    def generate_questions(
+        project_id: ProjectId, chunk_id: ChunkId, body: GenerateBody
+    ) -> QuestionGenerationResponse:
+        """用项目当前选中的模型给一块文本块生成问题，生成即落库。
+
+        块所属文献有几个启用的 GA 对，就调几次模型，每次要 `count` 个问题，
+        问题分别记在对应的 `ga_pair_id` 上；没有启用对时只调一次，`ga_pair_id` 为空。
+        总数 = `count × 启用对数`。
+
+        提示词按这个顺序拼：项目的问题提示词（把 `{{text}}`、`{{count}}` 替换掉）→
+        该对的体裁/受众段落 → 输出语言指令 → 固定的 JSON 格式约束。后三段由服务端追加。
+
+        每对独立解析：先剥掉 `<think>` 和 Markdown 代码块，按 JSON 字符串数组读，
+        去首尾空白、丢空串、按对去重，多于 `count` 截断、少于收下。
+        解析失败时用同样的提示词重试一次；仍失败只记这一对失败，其他对照常落库。
+        模型调用本身失败不重试，这一对直接失败。全部对都失败才返回 502；全部是超时返回 504。
+
+        检查顺序：
+
+        | 顺序 | 情况 | 返回 | `detail` |
+        | --- | --- | --- | --- |
+        | 1 | 项目不存在 | 404 | `project <编号> was not found` |
+        | 2 | 文本块不存在或属于别的项目 | 404 | `chunk <编号> was not found` |
+        | 3 | 项目没有选中模型 | 422 | `no model is selected` |
+        | 4 | `count` 不是 1 到 50 的整数 | 422 | `count must be an integer between 1 and 50` |
+
+        不带 `count` 时按块的正文长度算：`max(1, ceil(字数 / 240))`，再夹在 1 到 50。
+        成功返回 201 和创建的问题、每对状态、`requested_count` 和 `created_count`。
+        """
+        try:
+            result = service.generate(project_id, chunk_id, body.count)
+        except (ProjectNotFound, ChunkNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except (ModelNotSelected, InvalidQuestionCount) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except QuestionGenerationFailed as error:
+            status = 504 if error.timed_out else 502
+            raise HTTPException(status_code=status, detail=error.detail) from error
+        return _generation_json(result)
 
     @router.post(
         "/{project_id}/questions",
@@ -360,6 +524,23 @@ def _json(view: QuestionView) -> QuestionResponse:
         source_name=view.source_name,
         literature_name=view.literature_name,
         created_at=question.created_at.isoformat(),
+    )
+
+
+def _generation_json(result: QuestionGeneration) -> QuestionGenerationResponse:
+    return QuestionGenerationResponse(
+        questions=[_json(view) for view in result.questions],
+        pairs=[_pair_status_json(status) for status in result.pairs],
+        requested_count=result.requested_count,
+        created_count=result.created_count,
+    )
+
+
+def _pair_status_json(status: GeneratedPairStatus) -> GeneratedPairResponse:
+    return GeneratedPairResponse(
+        ga_pair_id=status.ga_pair_id,
+        ok=status.ok,
+        error=status.error,
     )
 
 

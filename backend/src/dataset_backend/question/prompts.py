@@ -5,6 +5,8 @@ instruction, so the prompt a project can edit only covers the question itself.
 It must keep the two placeholders `{{text}}` and `{{count}}`.
 """
 
+from dataset_backend.ga.domain import GaPair
+
 DEFAULT_QUESTION_PROMPT = """# Role: 文本问题生成专家
 ## Profile:
 - Description: 你是一名专业的文本分析与问题设计专家，能够从复杂文本中提炼关键信息并产出可用于模型微调的高质量问题集合。
@@ -34,3 +36,71 @@ DEFAULT_QUESTION_PROMPT = """# Role: 文本问题生成专家
 ## Text to Analyze:
 {{text}}
 """
+
+_GA_ZH = """
+## 体裁与受众要求
+
+**目标体裁**：{genre_title}
+{genre_desc}
+
+**目标受众**：{audience_title}
+{audience_desc}
+
+请确保：
+1. 问题应完全符合「{genre_title}」所定义的风格、焦点和深度。
+2. 问题应考虑到「{audience_title}」的知识水平、认知特点和潜在兴趣点。
+3. 从该受众群体的视角和需求出发提出问题。
+4. 保持问题的针对性和实用性，确保问题与答案的风格一致。
+5. 问题应清晰具体，避免过于宽泛或模糊。
+"""
+
+_GA_EN = """
+## Genre and Audience Requirements
+
+**Target genre**: {genre_title}
+{genre_desc}
+
+**Target audience**: {audience_title}
+{audience_desc}
+
+Please ensure:
+1. Questions fully match the style, focus and depth of "{genre_title}".
+2. Questions consider the knowledge level, background and interests of "{audience_title}".
+3. Questions are asked from this audience's perspective and needs.
+4. Questions stay specific and practical, keeping question and answer consistent in style.
+5. Questions are clear and concrete rather than broad or vague.
+"""
+
+_LANGUAGE = {
+    "source": "\n\n请跟随原文的语言，用与原文相同的语言输出所有问题。",
+    "zh": "\n\n请用中文输出所有问题。",
+    "en": "\n\nOutput all questions in English.",
+}
+
+_JSON_CONTRACT = {
+    "source": "\n\n只返回合法的 JSON 字符串数组，不要输出解释、前言或 Markdown 代码块。",
+    "zh": "\n\n只返回合法的 JSON 字符串数组，不要输出解释、前言或 Markdown 代码块。",
+    "en": "\n\nReturn only a valid JSON array of strings. Do not output explanations, preamble or Markdown code fences.",
+}
+
+
+def build_question_prompt(
+    project_prompt: str,
+    text: str,
+    count: int,
+    language: str,
+    pair: GaPair | None,
+) -> str:
+    """Project prompt (placeholders filled) -> GA paragraph -> language -> JSON."""
+    prompt = project_prompt.replace("{{text}}", text).replace("{{count}}", str(count))
+    if pair is not None:
+        template = _GA_EN if language == "en" else _GA_ZH
+        prompt += template.format(
+            genre_title=pair.genre_title,
+            genre_desc=pair.genre_desc,
+            audience_title=pair.audience_title,
+            audience_desc=pair.audience_desc,
+        )
+    prompt += _LANGUAGE[language]
+    prompt += _JSON_CONTRACT[language]
+    return prompt

@@ -58,6 +58,10 @@ class GaPairInput:
 class GaPairRepository(Protocol):
     def list(self, project_id: UUID, literature_id: UUID) -> list[GaPair]: ...
 
+    def list_active(
+        self, project_id: UUID, literature_id: UUID
+    ) -> list[GaPair]: ...
+
     def get(
         self, project_id: UUID, literature_id: UUID, ga_pair_id: UUID
     ) -> GaPair | None: ...
