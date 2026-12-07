@@ -15,6 +15,8 @@ from dataset_backend.file.infrastructure import PostgresObjectRepository
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.http import literature_router
 from dataset_backend.literature.infrastructure import PostgresLiteratureRepository
+from dataset_backend.llm.domain import LlmClientFactory
+from dataset_backend.llm.sdk import OpenAiLlmClientFactory
 from dataset_backend.model.application import ModelService
 from dataset_backend.model.http import model_router
 from dataset_backend.model.infrastructure import PostgresModelRepository
@@ -91,14 +93,22 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
+def create_app(
+    database_url: str,
+    object_store: ObjectStore,
+    llm_client_factory: LlmClientFactory | None = None,
+) -> FastAPI:
     files = FileService(PostgresObjectRepository(database_url), object_store)
     project = ProjectService(PostgresProjectRepository(database_url))
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
     chunks = ChunkService(
         PostgresChunkRepository(database_url), literature, project
     )
-    models = ModelService(PostgresModelRepository(database_url), project)
+    models = ModelService(
+        PostgresModelRepository(database_url),
+        project,
+        llm_client_factory or OpenAiLlmClientFactory(),
+    )
     questions = QuestionService(PostgresQuestionRepository(database_url), project)
     app = FastAPI(
         title="数据集制作 API",

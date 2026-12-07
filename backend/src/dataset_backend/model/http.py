@@ -11,6 +11,8 @@ from dataset_backend.errors import (
     Responses,
     examples,
 )
+from dataset_backend.llm.domain import LlmError
+from dataset_backend.llm.http import llm_http_error
 from dataset_backend.literature.http import ProjectId
 from dataset_backend.model.application import ModelService
 from dataset_backend.model.domain import (
@@ -205,6 +207,35 @@ class ModelResponse(BaseModel):
     ]
 
 
+class ConnectivityResponse(BaseModel):
+    """连通性测试的结果。"""
+
+    ok: Annotated[
+        bool,
+        Field(description="上游回了一个完整的响应就是 true。", examples=[True]),
+    ]
+    latency_ms: Annotated[
+        float,
+        Field(
+            description="这次最小请求花的时间，毫秒。",
+            examples=[238.5],
+        ),
+    ]
+
+
+_UPSTREAM_FAILED: Responses = {
+    502: {
+        "description": "上游模型调用失败：鉴权被拒、服务端错误、连不上，或者连通性测试超时。`detail` 带上游状态码和简短原因，不带请求体和密钥。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "鉴权被拒": {"detail": "upstream model rejected the request (status 401)"},
+                "上游超时": {"detail": "upstream model request timed out"},
+            }
+        ),
+    }
+}
+
 _MODEL_INVALID: Responses = {
     422: {
         "description": "请求体没通过校验（缺了字段、带了别的键、字段不是字符串，`detail` 是数组），或者名称/地址/密钥/模型名去掉首尾空白后是空的（`detail` 是 `<字段> is required`）。检查顺序见接口说明。",
@@ -302,6 +333,28 @@ def model_router(service: ModelService) -> APIRouter:
         except InvalidModelField as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return _json(model)
+
+    @router.post(
+        "/{project_id}/models/{model_id}/test",
+        summary="测试模型连通性",
+        response_description="上游回了一个完整响应，带这次请求的耗时。",
+        responses=MODEL_NOT_FOUND | _UPSTREAM_FAILED | INVALID_ID,
+    )
+    def test_model(project_id: ProjectId, model_id: ModelId) -> ConnectivityResponse:
+        """用这条模型配置发一次最小的 chat 请求，确认地址、密钥和模型名能用。
+
+        请求内容是固定的一句话，成功返回 200 和这次请求的毫秒数。
+        鉴权被拒、上游服务端错误、连不上都返回 502；连通性测试超时也按 502 报。
+        `detail` 只带上游状态码和简短原因，不带请求体和密钥。
+        项目不存在、模型不存在或属于别的项目返回 404。
+        """
+        try:
+            latency = service.test_connection(project_id, model_id)
+        except (ProjectNotFound, ModelNotFound) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except LlmError as error:
+            raise llm_http_error(error, timeout_status=502) from error
+        return ConnectivityResponse(ok=True, latency_ms=latency)
 
     @router.delete(
         "/{project_id}/models/{model_id}",

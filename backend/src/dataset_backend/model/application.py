@@ -1,7 +1,9 @@
 from dataclasses import replace
 from datetime import UTC, datetime
+from time import perf_counter
 from uuid import UUID, uuid7
 
+from dataset_backend.llm.domain import LlmClientFactory
 from dataset_backend.model.domain import (
     InvalidModelField,
     ModelChange,
@@ -14,10 +16,19 @@ from dataset_backend.project.application import ProjectService
 from dataset_backend.project.domain import Project
 
 
+CONNECTIVITY_PROMPT = "Reply with exactly OK."
+
+
 class ModelService:
-    def __init__(self, repository: ModelRepository, projects: ProjectService) -> None:
+    def __init__(
+        self,
+        repository: ModelRepository,
+        projects: ProjectService,
+        llm_clients: LlmClientFactory,
+    ) -> None:
         self._repository = repository
         self._projects = projects
+        self._llm_clients = llm_clients
 
     def list(self, project_id: UUID) -> list[ProjectModel]:
         self._projects.get(project_id)
@@ -76,6 +87,16 @@ class ModelService:
         self._repository.delete(project_id, model_id)
         if project.selected_model_id == model_id:
             self._projects.set_selected_model(project_id, None)
+
+    def test_connection(self, project_id: UUID, model_id: UUID) -> float:
+        """Send one smallest chat call; return how long it took in milliseconds."""
+        self._projects.get(project_id)
+        model = self._repository.get(project_id, model_id)
+        if model is None:
+            raise ModelNotFound(model_id)
+        started = perf_counter()
+        self._llm_clients.client_for(model).complete(CONNECTIVITY_PROMPT)
+        return (perf_counter() - started) * 1000
 
     def select(self, project_id: UUID, model_id: UUID) -> Project:
         self._projects.get(project_id)
