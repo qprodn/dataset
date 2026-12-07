@@ -15,6 +15,12 @@ _STORAGE_SETTINGS = (
     "E2E_S3_REGION",
 )
 
+_MODEL_SETTINGS = (
+    "E2E_MODEL_BASE_URL",
+    "E2E_MODEL_API_KEY",
+    "E2E_MODEL_NAME",
+)
+
 
 class ConfigError(Exception):
     pass
@@ -34,10 +40,21 @@ class StorageConfig:
 
 
 @dataclass(frozen=True)
+class ModelConfig:
+    """真正调模型的生成用例要用的模型；接口里不带密钥，只在这里留给测试建模型。"""
+
+    base_url: str
+    api_key: str
+    model_name: str
+
+
+@dataclass(frozen=True)
 class E2EConfig:
     api_url: str
     storage: StorageConfig | None
     storage_skip_reason: str
+    model: ModelConfig | None
+    model_skip_reason: str
     slow: bool
     create_project: bool
 
@@ -64,10 +81,25 @@ def load_config(environ: Mapping[str, str] = os.environ) -> E2EConfig:
             s3_region=environ["E2E_S3_REGION"],
         )
     reason = f"缺环境变量 {'、'.join(missing)}，直查存储的用例跳过" if missing else ""
+    model_missing = [name for name in _MODEL_SETTINGS if not environ.get(name)]
+    model = None
+    if not model_missing:
+        model = ModelConfig(
+            base_url=environ["E2E_MODEL_BASE_URL"],
+            api_key=environ["E2E_MODEL_API_KEY"],
+            model_name=environ["E2E_MODEL_NAME"],
+        )
+    model_reason = (
+        f"缺环境变量 {'、'.join(model_missing)}，真正调模型的生成用例跳过"
+        if model_missing
+        else ""
+    )
     return E2EConfig(
         api_url=api_url,
         storage=storage,
         storage_skip_reason=reason,
+        model=model,
+        model_skip_reason=model_reason,
         slow=_enabled(environ, "E2E_SLOW"),
         create_project=_enabled(environ, "E2E_CREATE_PROJECT"),
     )

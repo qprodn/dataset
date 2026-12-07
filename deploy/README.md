@@ -66,6 +66,22 @@ cd /opt/dataset && docker compose -f deploy/compose.yaml up -d --build
 
 只重建其中一端：`docker compose -f deploy/compose.yaml up -d --build backend`（或 `web`）。
 
+## 模型配置
+
+模型配置（`base_url`、`api_key`、`model_name`）和当前选中的模型存在数据库里（`project.model`、`project.project.selected_model_id`），问题提示词和输出语言存在 `project.setting` 里。部署**不需要新增环境变量**，默认提示词也在代码里。
+
+密钥是明文存库（ADR 0020），接口只写不回显；备份数据库时按敏感数据处理，不要把它放进公开日志或工单。
+
+## 全流程测试
+
+全流程测试的说明和配置见 `.scratch/api-e2e/spec.md`，本机配置放在 `backend/.env.e2e`（不进仓库）。在后端目录下运行：
+
+```bash
+uv run --env-file .env.e2e pytest --e2e tests/e2e
+```
+
+默认的 CRUD 全流程不调模型，只需要 `DATASET_API_URL`。真正调模型的生成用例是 opt-in：只有同时配置了 `E2E_MODEL_BASE_URL`、`E2E_MODEL_API_KEY`、`E2E_MODEL_NAME` 才跑，否则跳过。`E2E_MODEL_*` 只给全流程测试用，后端运行时不读它们，线上服务也不需要。
+
 ## 升级：清掉旧版本留下的文献（一次性）
 
 文献现在归项目所有，不再有独立于项目的文献入口。从旧版本升级时，后端启动会检查 `literature.literature` 里有没有不属于任何项目的文献，有就拒绝启动，日志里是这一句：
