@@ -12,6 +12,9 @@ from dataset_backend.file.application import FileService
 from dataset_backend.file.config import build_object_store
 from dataset_backend.file.domain import ObjectStore
 from dataset_backend.file.infrastructure import PostgresObjectRepository
+from dataset_backend.ga.application import GaPairService
+from dataset_backend.ga.http import ga_pair_router
+from dataset_backend.ga.infrastructure import PostgresGaPairRepository
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.http import literature_router
 from dataset_backend.literature.infrastructure import PostgresLiteratureRepository
@@ -29,7 +32,7 @@ from dataset_backend.question.infrastructure import PostgresQuestionRepository
 from dataset_backend.schema import apply_schema
 
 
-DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块，以及项目的问题生成设置和模型配置；问题本身、答案和各种导出还没有做成接口。
+DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块、项目的问题生成设置和模型配置，以及挂在文献上的 GA 对（体裁与受众对）；问题生成、答案和各种导出还没有做成接口。
 
 **约定**
 
@@ -39,7 +42,9 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 - 列表接口分页：请求带 `page`（页码，从 1 开始，默认 1）和 `page_size`（每页几条，默认 20，最大 100）；响应是 `{"items": 本页内容, "total": 命中的总条数, "page": 当前页码, "page_size": 本页条数}`。排序一律按 id 倒序：id 是 uuid7，前缀带毫秒时间戳，等于新的在前（同一毫秒里的几条相对顺序不定；id 全序，翻页不重不漏）。只有两个例外，都按 id 升序、先生成的在前：问题列表，以及项目级文本块列表（先按文献编号，再按块编号）。`page` 超出总页数不报错，`items` 是空数组、`total` 照常；`page` 小于 1 或 `page_size` 超出 1 到 100 返回 422。
 - 出错时响应体是 `{"detail": ...}`。`detail` 的原文是英文，各接口的说明里列了每种情况和对应的原文：
   - **404**：编号不存在。别的项目里的文献、文本块编号一律当作不存在；一块文本块不属于路径里这篇文献时，也当作不存在。
-  - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白。
+  - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白、GA 对的标题是空的、文献没有文本块、没有选中模型。
+  - **502**：上游模型调用失败：鉴权被拒、服务端错误、连不上。`detail` 只带上游状态码和简短原因，不带请求体和密钥。GA 对生成和连通性测试的超时也按 502 报。
+  - **504**：上游模型超时。问题生成按这个报；GA 对生成和连通性测试的超时按 502 报。
 
 **名称和 metadata 的规则**
 
@@ -58,8 +63,11 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 8. `POST /projects/{project_id}/models` 添加模型；第一个自动选中
 9. `PUT /projects/{project_id}/selected-model` 换当前使用的模型
 10. `PATCH /projects/{project_id}/settings` 改问题提示词或输出语言
-11. `GET /projects/{project_id}/chunks` 看项目里所有文本块和它们的问题数
-12. `POST /projects/{project_id}/questions` 手写问题；`GET /projects/{project_id}/questions` 列问题和筛问题
+11. `POST /projects/{project_id}/literature/{literature_id}/ga-pairs/generate` 用 AI 生成 5 对；也可以 `PUT .../ga-pairs` 手写整组保存
+12. `GET /projects/{project_id}/literature/{literature_id}/ga-pairs` 列对；`PATCH .../ga-pairs/{ga_pair_id}` 启停；`DELETE .../ga-pairs/{ga_pair_id}` 删除
+13. `GET /projects/{project_id}/literature?without_ga_pairs=true` 找还没有 GA 对的文献
+14. `GET /projects/{project_id}/chunks` 看项目里所有文本块和它们的问题数
+15. `POST /projects/{project_id}/questions` 手写问题；`GET /projects/{project_id}/questions` 列问题和筛问题
 """
 
 TAGS = [
@@ -69,11 +77,15 @@ TAGS = [
     },
     {
         "name": "原始文献",
-        "description": "原始文献只属于一个项目，导入、检索、取原件、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。删除默认连带删它的文本块，也可以选择保留。",
+        "description": "原始文献只属于一个项目，导入、检索、取原件、改名称和文献 metadata、删除都在项目内做。别的项目里的文献编号一律当作不存在。删除默认连带删它的文本块，也可以选择保留。文献列表可以只筛还没有 GA 对的文献，给批量补齐用。",
     },
     {
         "name": "文本块",
         "description": "文本块由外部程序切好，整批上传到一篇原始文献下面，重传整组覆盖。列出和取单块都在文献内做；删除文献默认连带删块，也可以选择保留，保留的块记着上传时的来源文献名称。",
+    },
+    {
+        "name": "GA 对",
+        "description": "GA 对（体裁与受众对）挂在原始文献上，给问题生成放大用。可以手写整组保存、用 AI 生成 5 对（追加或覆盖）、启停和删除。整组替换和覆盖重生成会清空已有问题上的 GA 归属，问题本身保留。",
     },
     {
         "name": "问题",
@@ -104,12 +116,22 @@ def create_app(
     chunks = ChunkService(
         PostgresChunkRepository(database_url), literature, project
     )
+    llm_clients = llm_client_factory or OpenAiLlmClientFactory()
+    model_repository = PostgresModelRepository(database_url)
     models = ModelService(
-        PostgresModelRepository(database_url),
+        model_repository,
         project,
-        llm_client_factory or OpenAiLlmClientFactory(),
+        llm_clients,
     )
     questions = QuestionService(PostgresQuestionRepository(database_url), project)
+    ga_pairs = GaPairService(
+        PostgresGaPairRepository(database_url),
+        literature,
+        chunks,
+        project,
+        model_repository,
+        llm_clients,
+    )
     app = FastAPI(
         title="数据集制作 API",
         description=DESCRIPTION,
@@ -120,6 +142,7 @@ def create_app(
     app.include_router(literature_router(literature), tags=["原始文献"])
     app.include_router(chunk_router(chunks), tags=["文本块"])
     app.include_router(model_router(models), tags=["模型配置"])
+    app.include_router(ga_pair_router(ga_pairs), tags=["GA 对"])
     app.include_router(question_router(questions), tags=["问题"])
     app.include_router(project_router(project), tags=["项目"])
 
