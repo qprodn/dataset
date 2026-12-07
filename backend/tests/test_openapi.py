@@ -79,3 +79,20 @@ def test_chunk_routes_are_documented_in_their_own_group(client: TestClient) -> N
         "chunk_id",
     ]
     assert one["responses"]["422"] == one_literature["responses"]["422"]
+
+
+def test_delete_and_reupload_document_question_protection(
+    client: TestClient,
+) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    deleted = paths[_ONE_LITERATURE]["delete"]
+    uploaded = paths[_CHUNKS]["post"]
+
+    # 两种删除语义：默认连带删块，keep_chunks=true 保留块和问题并删 GA 对。
+    assert "keep_chunks" in deleted["description"]
+    assert "GA 对" in deleted["description"]
+    assert "问题" in deleted["description"]
+    assert "问题" in deleted["responses"]["422"]["description"]
+    # 重传被旧块上的问题拦住。
+    assert "问题" in uploaded["description"]
+    assert "问题" in uploaded["responses"]["422"]["description"]

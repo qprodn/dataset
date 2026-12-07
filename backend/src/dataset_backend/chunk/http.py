@@ -23,7 +23,11 @@ from dataset_backend.errors import (
     Responses,
     examples,
 )
-from dataset_backend.literature.domain import InvalidMetadata, LiteratureNotFound
+from dataset_backend.literature.domain import (
+    InvalidMetadata,
+    LiteratureHasQuestions,
+    LiteratureNotFound,
+)
 from dataset_backend.literature.http import LiteratureId, ProjectId
 from dataset_backend.pagination import (
     InvalidPagination,
@@ -164,7 +168,8 @@ _UPLOAD_INVALID: Responses = {
         "description": (
             "请求体没通过校验（`chunks` 不是数组、块里缺了 `content`、块里或请求体里带了别的键、"
             "`content` 不是字符串，`detail` 是数组），或者违反了规则（`detail` 是一句话）："
-            "`chunks` 是空数组、某块的正文是空白的、某块的文本块 metadata 不是字符串键值对。"
+            "`chunks` 是空数组、某块的正文是空白的、某块的文本块 metadata 不是字符串键值对，"
+            "或者这篇文献旧的一组块里有一块带着问题（整组覆盖会把问题带走）。"
             "检查的顺序见接口说明。"
         ),
         "model": ErrorResponse,
@@ -181,6 +186,9 @@ _UPLOAD_INVALID: Responses = {
                     ]
                 },
                 "违反规则": {"detail": "chunks must not be empty"},
+                "旧块上有问题": {
+                    "detail": "literature has chunks with questions; delete the questions first"
+                },
             }
         ),
     }
@@ -239,8 +247,13 @@ def chunk_router(service: ChunkService) -> APIRouter:
         | 3 | `chunks` 是空数组 | 422 | `chunks must not be empty` |
         | 4 | 某块的 `content` 是空字符串或只有空白 | 422 | `content is required` |
         | 5 | 某块的 `metadata` 不是键和值都是字符串的对象 | 422 | `metadata must be an object of strings` |
+        | 6 | 旧的一组块里有一块带着问题 | 422 | `literature has chunks with questions; delete the questions first` |
 
         第 4、5 条按数组顺序逐块检查，第一个不合规则的块先报；同一块先查 `content` 再查 `metadata`。
+
+        第 6 条是重传保护：只要旧的一组块里有一块带着问题，整组覆盖就整体失败，
+        旧批次、旧块的文本块 metadata 和问题都原样保留，要先删掉那些问题再重传。
+        这项检查在文献行锁内、和整组覆盖同一个事务，两个上传同时打同一篇文献也绕不过去。
 
         几条规则：
 
@@ -262,7 +275,12 @@ def chunk_router(service: ChunkService) -> APIRouter:
             )
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        except (EmptyChunks, InvalidContent, InvalidMetadata) as error:
+        except (
+            EmptyChunks,
+            InvalidContent,
+            InvalidMetadata,
+            LiteratureHasQuestions,
+        ) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         return [_json(chunk) for chunk in chunks]
 

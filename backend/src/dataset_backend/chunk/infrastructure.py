@@ -7,7 +7,7 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 
 from dataset_backend.chunk.domain import Chunk, ChunkQuery, ProjectChunk
-from dataset_backend.literature.domain import LiteratureNotFound
+from dataset_backend.literature.domain import LiteratureHasQuestions, LiteratureNotFound
 from dataset_backend.metadata.domain import CHUNK, MetadataOwner
 from dataset_backend.metadata.infrastructure import (
     load_entries,
@@ -36,6 +36,10 @@ class PostgresChunkRepository:
             ).fetchone()
             if locked is None:
                 raise LiteratureNotFound(literature_id)
+            # 检查放在同一把文献行锁里、和整组覆盖同一个事务：并发上传不能绕过，
+            # 带问题的旧批次一条都不删。
+            if chunks_have_questions(connection, literature_id):
+                raise LiteratureHasQuestions()
             delete_chunks_for_literature(connection, literature_id)
             connection.execute(
                 """
@@ -220,6 +224,23 @@ class PostgresChunkRepository:
             metadata=metadata,
             created_at=_utc(created_at),
         )
+
+
+def chunks_have_questions(
+    connection: psycopg.Connection[Any], literature_id: UUID
+) -> bool:
+    """这篇文献的文本块上有没有问题（不管问题属于哪个项目，按块编号算）。"""
+    row = connection.execute(
+        """
+        SELECT 1
+        FROM question.question q
+        JOIN chunk.chunk c ON c.id = q.chunk_id
+        WHERE c.literature_id = %(id)s
+        LIMIT 1
+        """,
+        {"id": literature_id},
+    ).fetchone()
+    return row is not None
 
 
 def delete_chunks_for_literature(
