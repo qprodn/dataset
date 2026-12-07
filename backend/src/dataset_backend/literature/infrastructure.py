@@ -6,8 +6,16 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
-from dataset_backend.chunk.infrastructure import delete_chunks_for_literature
-from dataset_backend.literature.domain import Literature, LiteratureQuery
+from dataset_backend.chunk.infrastructure import (
+    chunks_have_questions,
+    delete_chunks_for_literature,
+)
+from dataset_backend.literature.domain import (
+    Literature,
+    LiteratureHasQuestions,
+    LiteratureNotFound,
+    LiteratureQuery,
+)
 from dataset_backend.metadata.domain import LITERATURE, MetadataOwner
 from dataset_backend.metadata.infrastructure import (
     delete_entries,
@@ -150,21 +158,67 @@ class PostgresLiteratureRepository:
             )
             replace_entries(connection, _owner(literature.id), literature.metadata)
 
-    def delete(self, literature_id: UUID) -> None:
+    def delete(self, project_id: UUID, literature_id: UUID) -> None:
+        """删文献和它的 GA 对，文本块和问题留下；问题的 GA 归属置空。"""
         with psycopg.connect(self._database_url) as connection:
-            connection.execute(
-                "DELETE FROM literature.literature WHERE id = %(id)s",
-                {"id": literature_id},
-            )
-            delete_entries(connection, _owner(literature_id))
+            self._delete(connection, project_id, literature_id, delete_chunks=False)
 
-    def delete_with_chunks(self, literature_id: UUID) -> None:
+    def delete_with_chunks(self, project_id: UUID, literature_id: UUID) -> None:
+        """连带删文献、它的 GA 对和全部文本块；块上有问题就整体拒绝。"""
         with psycopg.connect(self._database_url) as connection:
-            connection.execute(
-                "DELETE FROM literature.literature WHERE id = %(id)s",
-                {"id": literature_id},
+            self._delete(connection, project_id, literature_id, delete_chunks=True)
+
+    def _delete(
+        self,
+        connection: psycopg.Connection[Any],
+        project_id: UUID,
+        literature_id: UUID,
+        *,
+        delete_chunks: bool,
+    ) -> None:
+        # 锁住文献行：文献删除和文本块整组覆盖串行化，也兜住校验之后文献被并发删掉的竞态。
+        locked = connection.execute(
+            """
+            SELECT id FROM literature.literature
+            WHERE id = %(literature_id)s AND project_id = %(project_id)s
+            FOR UPDATE
+            """,
+            {"literature_id": literature_id, "project_id": project_id},
+        ).fetchone()
+        if locked is None:
+            raise LiteratureNotFound(literature_id)
+        if delete_chunks and chunks_have_questions(connection, literature_id):
+            raise LiteratureHasQuestions()
+        # GA 对随文献删；引用它们的现有问题保留，只把归属置空。
+        connection.execute(
+            """
+            UPDATE question.question
+            SET ga_pair_id = NULL
+            WHERE ga_pair_id IN (
+                SELECT id FROM literature.ga_pair
+                WHERE project_id = %(project_id)s
+                  AND literature_id = %(literature_id)s
             )
-            delete_entries(connection, _owner(literature_id))
+            """,
+            {"project_id": project_id, "literature_id": literature_id},
+        )
+        connection.execute(
+            """
+            DELETE FROM literature.ga_pair
+            WHERE project_id = %(project_id)s
+              AND literature_id = %(literature_id)s
+            """,
+            {"project_id": project_id, "literature_id": literature_id},
+        )
+        connection.execute(
+            """
+            DELETE FROM literature.literature
+            WHERE id = %(literature_id)s AND project_id = %(project_id)s
+            """,
+            {"literature_id": literature_id, "project_id": project_id},
+        )
+        delete_entries(connection, _owner(literature_id))
+        if delete_chunks:
             delete_chunks_for_literature(connection, literature_id)
 
     def _connect(self) -> psycopg.Connection[DictRow]:

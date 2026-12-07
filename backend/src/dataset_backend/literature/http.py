@@ -23,6 +23,7 @@ from dataset_backend.literature.domain import (
     InvalidMetadata,
     Literature,
     LiteratureChange,
+    LiteratureHasQuestions,
     LiteratureNotFound,
     UnsupportedOriginal,
     literature_query,
@@ -190,6 +191,33 @@ _PATCH_INVALID: Responses = {
                     ]
                 },
                 "违反规则": {"detail": "name is required"},
+            }
+        ),
+    }
+}
+_DELETE_INVALID: Responses = {
+    422: {
+        "description": (
+            "请求校验没过（路径里的编号不是 UUID、`keep_chunks` 不是布尔值，`detail` 是数组），"
+            "或者违反了规则（`detail` 是一句话）：这篇文献有文本块带着问题，默认的连带删除会"
+            "把问题一起带走。`keep_chunks=true` 不受这一条限制。"
+        ),
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "keep_chunks 不是布尔值": {
+                    "detail": [
+                        {
+                            "type": "bool_parsing",
+                            "loc": ["query", "keep_chunks"],
+                            "msg": "Input should be a valid boolean, unable to interpret input",
+                            "input": "maybe",
+                        }
+                    ]
+                },
+                "块上有问题": {
+                    "detail": "literature has chunks with questions; delete the questions first"
+                },
             }
         ),
     }
@@ -461,7 +489,7 @@ def literature_router(service: LiteratureService) -> APIRouter:
         status_code=204,
         summary="删除一篇文献",
         response_description="已删除，没有响应体。",
-        responses=NOT_FOUND | INVALID_ID,
+        responses=NOT_FOUND | _DELETE_INVALID,
     )
     def delete_literature(
         project_id: ProjectId,
@@ -471,26 +499,40 @@ def literature_router(service: LiteratureService) -> APIRouter:
             Query(
                 description=(
                     "要不要保留这篇文献的文本块。默认 false，连同文本块和这些块的文本块"
-                    " metadata 一起删；true 时文本块留下，每块记着上传时的来源文献名称，"
-                    "不再挂在任何文献下，也不能再通过接口访问。"
+                    " metadata 一起删；只要有一块带着问题就整体返回 422，要先删问题。"
+                    "true 时文本块和问题都留下，每块记着上传时的来源文献名称，不再挂在"
+                    "任何文献下，也不能再通过接口访问；文献的 GA 对随文献删掉，问题上的"
+                    " `ga_pair_id` 置空。"
                 )
             ),
         ] = False,
     ) -> None:
-        """删除一篇原始文献。
+        """删除一篇原始文献和它的 GA 对。连带删掉文献 metadata 和原件，删除后不能撤销。
 
-        连带删掉它的文献 metadata 和它的原件。默认还连带删掉它的全部文本块和这些块的文本块 metadata；
-        `keep_chunks` 写 `true` 时文本块留下，每块记着上传时的来源文献名称。
-        删掉之后不能撤销。
+        两种语义，由 `keep_chunks` 选：
+
+        | `keep_chunks` | 文本块和问题 | 文献、文献 metadata、原件、GA 对 |
+        | --- | --- | --- |
+        | 默认 `false` | 文本块全部删掉；**只要有一块带着问题就整体失败**，什么都不动，要先删问题 | 全部删掉 |
+        | `true` | 文本块和问题都留下，问题上的 `ga_pair_id` 置空 | 全部删掉 |
+
+        默认的连带删除遇到带问题的块时返回 422，`detail` 是
+        `literature has chunks with questions; delete the questions first`；
+        块、问题和文献都原样保留，删掉那些问题后可以重试。
+        `keep_chunks=true` 不受这条限制：块留下，每块记着上传时的来源文献名称；
+        GA 对随文献删掉，已有问题不删，只把归属置空。
 
         成功返回 204，没有响应体。
         项目不存在、文献不存在，或者这篇文献属于别的项目，都返回 404；同一篇删第二次也是 404。
-        路径里的编号不是 UUID，或者 `keep_chunks` 不是布尔值，返回 422（请求校验没过，`detail` 是数组）。
+        路径里的编号不是 UUID，或者 `keep_chunks` 不是布尔值，返回 422（请求校验没过，`detail` 是数组）；
+        文献有块带着问题且没有写 `keep_chunks=true`，也返回 422（`detail` 是一句话）。
         """
         try:
             service.delete(project_id, literature_id, keep_chunks=keep_chunks)
         except (ProjectNotFound, LiteratureNotFound) as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
+        except LiteratureHasQuestions as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     return router
 

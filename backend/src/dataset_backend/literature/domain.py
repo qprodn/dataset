@@ -29,6 +29,13 @@ class InvalidLiteratureQuery(Exception):
         super().__init__("metadata key and value must both be set")
 
 
+class LiteratureHasQuestions(Exception):
+    """文献的旧文本块上还有问题：删文献或重传整组前要先删问题。"""
+
+    def __init__(self) -> None:
+        super().__init__("literature has chunks with questions; delete the questions first")
+
+
 @dataclass(frozen=True)
 class Literature:
     id: UUID
@@ -71,9 +78,9 @@ class LiteratureRepository(Protocol):
 
     def save(self, literature: Literature) -> None: ...
 
-    def delete(self, literature_id: UUID) -> None: ...
+    def delete(self, project_id: UUID, literature_id: UUID) -> None: ...
 
-    def delete_with_chunks(self, literature_id: UUID) -> None: ...
+    def delete_with_chunks(self, project_id: UUID, literature_id: UUID) -> None: ...
 
 
 def literature_query(

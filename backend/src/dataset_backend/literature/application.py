@@ -111,9 +111,9 @@ class LiteratureService:
     ) -> None:
         literature = self.get(project_id, literature_id)
         if keep_chunks:
-            self._repository.delete(literature.id)
+            self._repository.delete(project_id, literature.id)
         else:
-            self._repository.delete_with_chunks(literature.id)
+            self._repository.delete_with_chunks(project_id, literature.id)
         self._files.delete(literature.original_id)
 
 
