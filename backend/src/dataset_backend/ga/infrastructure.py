@@ -36,6 +36,28 @@ class PostgresGaPairRepository:
             ).fetchall()
         return [self._pair(row) for row in rows]
 
+    def list_active(self, project_id: UUID, literature_id: UUID) -> list[GaPair]:
+        """Active pairs of a literature that still exists (kept chunks inherit none)."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT pair.id, pair.project_id, pair.literature_id,
+                       pair.pair_number, pair.genre_title, pair.genre_desc,
+                       pair.audience_title, pair.audience_desc, pair.is_active,
+                       pair.created_at, pair.updated_at
+                FROM literature.ga_pair pair
+                JOIN literature.literature
+                  ON literature.literature.id = pair.literature_id
+                 AND literature.literature.project_id = pair.project_id
+                WHERE pair.project_id = %(project_id)s
+                  AND pair.literature_id = %(literature_id)s
+                  AND pair.is_active
+                ORDER BY pair.pair_number
+                """,
+                {"project_id": project_id, "literature_id": literature_id},
+            ).fetchall()
+        return [self._pair(row) for row in rows]
+
     def get(
         self, project_id: UUID, literature_id: UUID, ga_pair_id: UUID
     ) -> GaPair | None:
