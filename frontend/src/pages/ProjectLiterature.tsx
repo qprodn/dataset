@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import {
   errorMessage,
@@ -7,6 +7,7 @@ import {
   type Literature,
   type Paged,
 } from "../api"
+import { DeleteLiteratureDialog } from "../DeleteLiteratureDialog"
 import { MetadataFields } from "../MetadataFields"
 import { PageNav } from "../PageNav"
 import {
@@ -30,9 +31,28 @@ export function ProjectLiterature() {
   const [rows, setRows] = useState<MetadataCondition[]>(() => conditionRows(applied))
   const [hasKeys, setHasKeys] = useState(applied.hasKeys)
   const [paged, setPaged] = useState<Paged<Literature> | null>(null)
+  const [deleting, setDeleting] = useState<Literature | null>(null)
   const [error, setError] = useState("")
   const [formError, setFormError] = useState("")
   const listPath = `/projects/${projectId}/literature`
+  // 列表请求的序号：只采纳最后一次发出的请求的结果，删除后重读和检索变化先发后到的不互相覆盖。
+  const latestRequest = useRef(0)
+
+  const fetchPage = useCallback(
+    (params: URLSearchParams) => {
+      const request = (latestRequest.current += 1)
+      listProjectLiterature(projectId, params)
+        .then((result) => {
+          if (request === latestRequest.current) setPaged(result)
+        })
+        .catch((caught: unknown) => {
+          if (request !== latestRequest.current) return
+          setPaged(null)
+          setError(errorMessage(caught))
+        })
+    },
+    [projectId],
+  )
 
   useEffect(() => {
     const params = new URLSearchParams(queryString)
@@ -49,21 +69,8 @@ export function ProjectLiterature() {
     }
     setFormError("")
     parsed.params.set("page", String(readPage(params)))
-    let cancelled = false
-    listProjectLiterature(projectId, parsed.params)
-      .then((result) => {
-        if (!cancelled) setPaged(result)
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) {
-          setPaged(null)
-          setError(errorMessage(caught))
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [projectId, queryString])
+    fetchPage(parsed.params)
+  }, [queryString, fetchPage])
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -78,12 +85,7 @@ export function ProjectLiterature() {
     // 提交检索总是回到第一页：parsed.params 不带 page，URL 里的 page 就此清掉。
     if (parsed.params.toString() === queryString) {
       setError("")
-      listProjectLiterature(projectId, parsed.params)
-        .then(setPaged)
-        .catch((caught: unknown) => {
-          setPaged(null)
-          setError(errorMessage(caught))
-        })
+      fetchPage(parsed.params)
       return
     }
     setSearchParams(parsed.params)
@@ -93,6 +95,20 @@ export function ProjectLiterature() {
     const params = new URLSearchParams(queryString)
     params.set("page", String(next))
     setSearchParams(params)
+  }
+
+  // 删除后重读当前页：只重读列表，不回填检索表单里没提交的输入。
+  function reread() {
+    const params = new URLSearchParams(queryString)
+    params.set("page", String(page))
+    fetchPage(params)
+  }
+
+  function deleted() {
+    setDeleting(null)
+    // 删掉的是这一页最后一条、而且不是第 1 页：往前翻一页，地址一变列表自己重读。
+    if (paged?.items.length === 1 && page > 1) goPage(page - 1)
+    else reread()
   }
 
   const constrained = searchHasConstraint(applied) && formError === ""
@@ -172,6 +188,13 @@ export function ProjectLiterature() {
                       >
                         下载原件
                       </a>
+                      <button
+                        className="btn danger"
+                        type="button"
+                        onClick={() => setDeleting(literature)}
+                      >
+                        删除
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -188,6 +211,12 @@ export function ProjectLiterature() {
           onPage={goPage}
         />
       ) : null}
+      <DeleteLiteratureDialog
+        projectId={projectId}
+        literature={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={deleted}
+      />
     </>
   )
 }

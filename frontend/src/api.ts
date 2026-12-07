@@ -103,8 +103,12 @@ export async function updateProjectLiterature(
 export async function deleteProjectLiterature(
   projectId: string,
   id: string,
+  keepChunks: boolean,
 ): Promise<void> {
-  await request(`/projects/${projectId}/literature/${id}`, { method: "DELETE" })
+  // 界面总是显式写 keep_chunks：留不留文本块由人在确认框里定，不吃接口的默认值。
+  await request(`/projects/${projectId}/literature/${id}?keep_chunks=${keepChunks}`, {
+    method: "DELETE",
+  })
 }
 
 export async function listProjects(page = 1): Promise<Paged<Project>> {

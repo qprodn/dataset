@@ -91,7 +91,7 @@ export function ProjectLiteratureDetail() {
     setPending(true)
     setError("")
     try {
-      await deleteProjectLiterature(projectId, literatureId)
+      await deleteProjectLiterature(projectId, literatureId, false)
       navigate(listTo)
     } catch (caught) {
       setError(errorMessage(caught))
