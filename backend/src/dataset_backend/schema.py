@@ -11,6 +11,7 @@ CREATE SCHEMA IF NOT EXISTS file;
 CREATE SCHEMA IF NOT EXISTS literature;
 CREATE SCHEMA IF NOT EXISTS metadata;
 CREATE SCHEMA IF NOT EXISTS project;
+CREATE SCHEMA IF NOT EXISTS question;
 
 CREATE TABLE IF NOT EXISTS file.stored_object (
     id uuid PRIMARY KEY,
@@ -27,6 +28,11 @@ CREATE TABLE IF NOT EXISTS project.project (
     name text NOT NULL CHECK (length(btrim(name)) > 0),
     created_at timestamptz NOT NULL
 );
+
+-- The model the project currently generates with (see ADR 0020). The
+-- application enforces that it belongs to this project; no foreign key.
+ALTER TABLE project.project
+    ADD COLUMN IF NOT EXISTS selected_model_id uuid;
 
 -- Every piece of literature belongs to a project (see ADR 0018). The application
 -- enforces that; the database keeps no foreign keys.
@@ -89,6 +95,74 @@ ALTER TABLE literature.literature
 
 CREATE INDEX IF NOT EXISTS literature_project_idx
     ON literature.literature (project_id);
+
+-- Genre-audience pairs hang on a literature and apply to every chunk of it
+-- (see ADR 0022). The application enforces ownership; no foreign keys.
+CREATE TABLE IF NOT EXISTS literature.ga_pair (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    literature_id uuid NOT NULL,
+    pair_number int NOT NULL CHECK (pair_number > 0),
+    genre_title text NOT NULL CHECK (length(btrim(genre_title)) > 0),
+    genre_desc text NOT NULL DEFAULT '',
+    audience_title text NOT NULL CHECK (length(btrim(audience_title)) > 0),
+    audience_desc text NOT NULL DEFAULT '',
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    UNIQUE (literature_id, pair_number)
+);
+
+CREATE INDEX IF NOT EXISTS ga_pair_literature_idx
+    ON literature.ga_pair (literature_id);
+
+CREATE INDEX IF NOT EXISTS ga_pair_project_idx
+    ON literature.ga_pair (project_id);
+
+-- Generated and hand-written questions hang on a chunk (see ADR 0021). The
+-- application enforces project/chunk ownership and deletes; no foreign keys.
+CREATE TABLE IF NOT EXISTS question.question (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    chunk_id uuid NOT NULL,
+    text text NOT NULL CHECK (length(btrim(text)) > 0),
+    ga_pair_id uuid,
+    created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS question_project_idx
+    ON question.question (project_id);
+
+CREATE INDEX IF NOT EXISTS question_chunk_idx
+    ON question.question (chunk_id);
+
+CREATE INDEX IF NOT EXISTS question_ga_pair_idx
+    ON question.question (ga_pair_id);
+
+-- Every model is preset on a project (see ADR 0020). The application enforces
+-- that it belongs to an existing project; the database keeps no foreign keys.
+CREATE TABLE IF NOT EXISTS project.model (
+    id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    name text NOT NULL CHECK (length(btrim(name)) > 0),
+    base_url text NOT NULL CHECK (length(btrim(base_url)) > 0),
+    api_key text NOT NULL CHECK (length(btrim(api_key)) > 0),
+    model_name text NOT NULL CHECK (length(btrim(model_name)) > 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS project_model_project_idx
+    ON project.model (project_id);
+
+-- Per-project settings (see ADR 0020). Only values that differ from the code
+-- defaults are stored, so deleting a row restores the default.
+CREATE TABLE IF NOT EXISTS project.setting (
+    project_id uuid NOT NULL,
+    key text NOT NULL,
+    value text NOT NULL,
+    PRIMARY KEY (project_id, key)
+);
 """
 
 REQUIRED_PROJECT_SQL = (

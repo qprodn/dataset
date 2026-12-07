@@ -78,7 +78,9 @@ def storage_root(tmp_path: Path) -> Path:
 def file_service(database_url: str, storage_root: Path) -> Iterator[FileService]:
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(
-            "TRUNCATE chunk.chunk, file.stored_object, literature.literature, metadata.entry, project.project"
+            "TRUNCATE chunk.chunk, file.stored_object, literature.ga_pair,"
+            " literature.literature, metadata.entry, project.model, project.project,"
+            " project.setting, question.question"
         )
     yield FileService(
         PostgresObjectRepository(database_url),
@@ -90,7 +92,9 @@ def file_service(database_url: str, storage_root: Path) -> Iterator[FileService]
 def client(database_url: str, storage_root: Path) -> Iterator[TestClient]:
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(
-            "TRUNCATE chunk.chunk, file.stored_object, literature.literature, metadata.entry, project.project"
+            "TRUNCATE chunk.chunk, file.stored_object, literature.ga_pair,"
+            " literature.literature, metadata.entry, project.model, project.project,"
+            " project.setting, question.question"
         )
     with TestClient(create_app(database_url, LocalObjectStore(storage_root))) as test_client:
         yield test_client
