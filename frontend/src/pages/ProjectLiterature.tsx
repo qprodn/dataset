@@ -31,22 +31,22 @@ export function ProjectLiterature() {
   const [rows, setRows] = useState<MetadataCondition[]>(() => conditionRows(applied))
   const [hasKeys, setHasKeys] = useState(applied.hasKeys)
   const [paged, setPaged] = useState<Paged<Literature> | null>(null)
-  const [deleting, setDeleting] = useState<Literature | null>(null)
+  const [confirming, setConfirming] = useState<Literature | null>(null)
   const [error, setError] = useState("")
   const [formError, setFormError] = useState("")
   const listPath = `/projects/${projectId}/literature`
-  // 列表请求的序号：只采纳最后一次发出的请求的结果，删除后重读和检索变化先发后到的不互相覆盖。
+  // 读列表领一个序号，只采纳最后一次的结果：删除后重读、检索、翻页先发后到的不互相覆盖。
   const latestRequest = useRef(0)
 
   const fetchPage = useCallback(
     (params: URLSearchParams) => {
-      const request = (latestRequest.current += 1)
+      const requestId = (latestRequest.current += 1)
       listProjectLiterature(projectId, params)
         .then((result) => {
-          if (request === latestRequest.current) setPaged(result)
+          if (requestId === latestRequest.current) setPaged(result)
         })
         .catch((caught: unknown) => {
-          if (request !== latestRequest.current) return
+          if (requestId !== latestRequest.current) return
           setPaged(null)
           setError(errorMessage(caught))
         })
@@ -97,16 +97,16 @@ export function ProjectLiterature() {
     setSearchParams(params)
   }
 
-  // 删除后重读当前页：只重读列表，不回填检索表单里没提交的输入。
+  // 删除后重读当前页：用和上一次读取相同的检索参数，只重读列表，不回填检索表单里没提交的输入。
   function reread() {
-    const params = new URLSearchParams(queryString)
-    params.set("page", String(page))
-    fetchPage(params)
+    const parsed = validatedSearch(applied)
+    if (!parsed.ok) return
+    parsed.params.set("page", String(page))
+    fetchPage(parsed.params)
   }
 
   function deleted() {
-    setDeleting(null)
-    // 删掉的是这一页最后一条、而且不是第 1 页：往前翻一页，地址一变列表自己重读。
+    setConfirming(null)
     if (paged?.items.length === 1 && page > 1) goPage(page - 1)
     else reread()
   }
@@ -191,7 +191,7 @@ export function ProjectLiterature() {
                       <button
                         className="btn danger"
                         type="button"
-                        onClick={() => setDeleting(literature)}
+                        onClick={() => setConfirming(literature)}
                       >
                         删除
                       </button>
@@ -213,8 +213,8 @@ export function ProjectLiterature() {
       ) : null}
       <DeleteLiteratureDialog
         projectId={projectId}
-        literature={deleting}
-        onClose={() => setDeleting(null)}
+        literature={confirming}
+        onClose={() => setConfirming(null)}
         onDeleted={deleted}
       />
     </>

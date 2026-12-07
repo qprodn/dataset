@@ -523,7 +523,18 @@ td a:hover { text-decoration: underline; }
 
 .table-card .btn { min-height: 32px; }
 
+.table-card a.btn,
+.table-card a.btn:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+
 table.row-actions td { vertical-align: middle; }
+
+table.row-actions th:last-child,
+table.row-actions td:last-child { text-align: right; }
+
+table.row-actions .actions { justify-content: flex-end; }
 
 tr:has(.miss),
 tr:has(.miss):hover td { background: var(--danger-bg); }
@@ -1029,6 +1040,17 @@ p + h2 { margin-top: 20px; }
 
 .chunks .group-head .lead {
   margin-top: 0;
+}
+
+.detail {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.detail form.sheet { max-width: none; }
+
+.detail .meta-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
 }
 
 .chunk-preview {

@@ -103,7 +103,7 @@ export function ProjectLiteratureDetail() {
   }
 
   return (
-    <>
+    <div className="detail">
       <div className="page-head">
         <div>
           <h1>{literature.name}</h1>
@@ -188,7 +188,7 @@ export function ProjectLiteratureDetail() {
           </div>
         ) : null}
       </section>
-    </>
+    </div>
   )
 }
 
