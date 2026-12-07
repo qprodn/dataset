@@ -21,6 +21,9 @@ from dataset_backend.model.infrastructure import PostgresModelRepository
 from dataset_backend.project.application import ProjectService
 from dataset_backend.project.http import project_router
 from dataset_backend.project.infrastructure import PostgresProjectRepository
+from dataset_backend.question.application import QuestionService
+from dataset_backend.question.http import question_router
+from dataset_backend.question.infrastructure import PostgresQuestionRepository
 from dataset_backend.schema import apply_schema
 
 
@@ -31,7 +34,7 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 - 接口入口：线上是 `/dataset/api`，本页的 Try it out 会自动带上（见 Servers）。没有鉴权。
 - 编号都是 UUID，放在路径里。
 - 时间都是 UTC，ISO 8601 格式，形如 `2026-12-04T08:00:00.123456+00:00`。
-- 列表接口分页：请求带 `page`（页码，从 1 开始，默认 1）和 `page_size`（每页几条，默认 20，最大 100）；响应是 `{"items": 本页内容, "total": 命中的总条数, "page": 当前页码, "page_size": 本页条数}`。排序一律按 id 倒序：id 是 uuid7，前缀带毫秒时间戳，等于新的在前（同一毫秒里的几条相对顺序不定；id 全序，翻页不重不漏）。`page` 超出总页数不报错，`items` 是空数组、`total` 照常；`page` 小于 1 或 `page_size` 超出 1 到 100 返回 422。
+- 列表接口分页：请求带 `page`（页码，从 1 开始，默认 1）和 `page_size`（每页几条，默认 20，最大 100）；响应是 `{"items": 本页内容, "total": 命中的总条数, "page": 当前页码, "page_size": 本页条数}`。排序一律按 id 倒序：id 是 uuid7，前缀带毫秒时间戳，等于新的在前（同一毫秒里的几条相对顺序不定；id 全序，翻页不重不漏）。只有两个例外，都按 id 升序、先生成的在前：问题列表，以及项目级文本块列表（先按文献编号，再按块编号）。`page` 超出总页数不报错，`items` 是空数组、`total` 照常；`page` 小于 1 或 `page_size` 超出 1 到 100 返回 422。
 - 出错时响应体是 `{"detail": ...}`。`detail` 的原文是英文，各接口的说明里列了每种情况和对应的原文：
   - **404**：编号不存在。别的项目里的文献、文本块编号一律当作不存在；一块文本块不属于路径里这篇文献时，也当作不存在。
   - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白。
@@ -53,6 +56,8 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 8. `POST /projects/{project_id}/models` 添加模型；第一个自动选中
 9. `PUT /projects/{project_id}/selected-model` 换当前使用的模型
 10. `PATCH /projects/{project_id}/settings` 改问题提示词或输出语言
+11. `GET /projects/{project_id}/chunks` 看项目里所有文本块和它们的问题数
+12. `POST /projects/{project_id}/questions` 手写问题；`GET /projects/{project_id}/questions` 列问题和筛问题
 """
 
 TAGS = [
@@ -67,6 +72,10 @@ TAGS = [
     {
         "name": "文本块",
         "description": "文本块由外部程序切好，整批上传到一篇原始文献下面，重传整组覆盖。列出和取单块都在文献内做；删除文献默认连带删块，也可以选择保留，保留的块记着上传时的来源文献名称。",
+    },
+    {
+        "name": "问题",
+        "description": "问题挂在文本块上，属于项目。可以手写、改文本、删除和按文献/文本块/关键词筛；生成接口在后面的版本加。问题列表按 id 升序，是全站倒序约定的例外。",
     },
     {
         "name": "模型配置",
@@ -86,8 +95,11 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     files = FileService(PostgresObjectRepository(database_url), object_store)
     project = ProjectService(PostgresProjectRepository(database_url))
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
-    chunks = ChunkService(PostgresChunkRepository(database_url), literature)
+    chunks = ChunkService(
+        PostgresChunkRepository(database_url), literature, project
+    )
     models = ModelService(PostgresModelRepository(database_url), project)
+    questions = QuestionService(PostgresQuestionRepository(database_url), project)
     app = FastAPI(
         title="数据集制作 API",
         description=DESCRIPTION,
@@ -98,6 +110,7 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     app.include_router(literature_router(literature), tags=["原始文献"])
     app.include_router(chunk_router(chunks), tags=["文本块"])
     app.include_router(model_router(models), tags=["模型配置"])
+    app.include_router(question_router(questions), tags=["问题"])
     app.include_router(project_router(project), tags=["项目"])
 
     @app.get(

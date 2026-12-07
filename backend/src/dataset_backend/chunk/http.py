@@ -1,26 +1,35 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, HTTPException, Path
+from fastapi import APIRouter, Body, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from dataset_backend.chunk.application import ChunkService
 from dataset_backend.chunk.domain import (
     Chunk,
     ChunkNotFound,
+    ChunkQuery,
     EmptyChunks,
     InvalidContent,
     NewChunk,
+    ProjectChunk,
 )
 from dataset_backend.errors import (
     INVALID_ID,
+    INVALID_PAGINATION,
     NOT_FOUND,
+    PROJECT_NOT_FOUND,
     ErrorResponse,
     Responses,
     examples,
 )
 from dataset_backend.literature.domain import InvalidMetadata, LiteratureNotFound
 from dataset_backend.literature.http import LiteratureId, ProjectId
+from dataset_backend.pagination import (
+    InvalidPagination,
+    PagedResponse,
+    page_params,
+)
 from dataset_backend.project.domain import ProjectNotFound
 
 ChunkId = Annotated[UUID, Path(description="文本块编号。")]
@@ -128,6 +137,26 @@ class ChunkResponse(BaseModel):
             examples=["2026-12-05T08:00:00.123456+00:00"],
         ),
     ]
+
+
+class ProjectChunkResponse(ChunkResponse):
+    """项目级块列表里的一块：原有字段再加问题数和当前文献名称。"""
+
+    question_count: Annotated[
+        int,
+        Field(description="这块文本块现在有几条问题。", examples=[3]),
+    ]
+    literature_name: Annotated[
+        str | None,
+        Field(
+            description="这块当前所属文献的名称。文献已删除并保留文本块时是 null。",
+            examples=["给水泵运行规程"],
+        ),
+    ]
+
+
+class ProjectChunkListResponse(PagedResponse[ProjectChunkResponse]):
+    """项目级块列表的分页响应。"""
 
 
 _UPLOAD_INVALID: Responses = {
@@ -276,7 +305,80 @@ def chunk_router(service: ChunkService) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return _json(chunk)
 
+    @router.get(
+        "/{project_id}/chunks",
+        summary="列出项目里的文本块",
+        response_description="这一页的文本块，按文献编号和块编号升序；带问题数和当前文献名称。",
+        responses=PROJECT_NOT_FOUND | INVALID_PAGINATION | INVALID_ID,
+    )
+    def list_project_chunks(
+        project_id: ProjectId,
+        literature_id: Annotated[
+            UUID | None,
+            Query(description="只看这篇文献的文本块。别的项目的编号按空结果处理。"),
+        ] = None,
+        has_questions: Annotated[
+            bool | None,
+            Query(
+                description="true 只看已经出过题的块；false 只看还没有问题的块；不带就不筛。"
+            ),
+        ] = None,
+        page: Annotated[
+            int | None, Query(description="页码，从 1 开始。不带就是第 1 页。")
+        ] = None,
+        page_size: Annotated[
+            int | None, Query(description="每页几条。不带就是 20，最大 100。")
+        ] = None,
+    ) -> ProjectChunkListResponse:
+        """列出这个项目里的全部文本块，跨文献。
+
+        这是全站「列表按 id 倒序」的两个例外之一：先按 `literature_id` 升序
+        （空值在后），同一篇文献里再按块编号升序。问题列表也按 id 升序。
+
+        每块带原有字段，再加 `question_count`（这块现在有几条问题）和
+        `literature_name`（当前文献名称；文献已删除并保留文本块时是 null，
+        `source_name` 仍是上传时的名称）。
+
+        筛选：
+
+        - `literature_id`：只看这篇文献的块。
+        - `has_questions`：`false` 只看还没有问题的块，`true` 只看已经出过题的块。
+
+        分页按全站约定；`total` 是筛选后的总块数。项目不存在返回 404。
+        """
+        try:
+            params = page_params(page, page_size)
+            result = service.list_project(
+                project_id,
+                ChunkQuery(literature_id=literature_id, has_questions=has_questions),
+                params,
+            )
+        except InvalidPagination as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return ProjectChunkListResponse(
+            items=[_project_json(item) for item in result.items],
+            total=result.total,
+            page=params.page,
+            page_size=params.page_size,
+        )
+
     return router
+
+
+def _project_json(item: ProjectChunk) -> ProjectChunkResponse:
+    return ProjectChunkResponse(
+        id=item.chunk.id,
+        project_id=item.chunk.project_id,
+        literature_id=item.chunk.literature_id,
+        source_name=item.chunk.source_name,
+        content=item.chunk.content,
+        metadata=item.chunk.metadata,
+        created_at=item.chunk.created_at.isoformat(),
+        question_count=item.question_count,
+        literature_name=item.literature_name,
+    )
 
 
 def _json(chunk: Chunk) -> ChunkResponse:

@@ -5,21 +5,29 @@ from uuid import UUID, uuid7
 from dataset_backend.chunk.domain import (
     Chunk,
     ChunkNotFound,
+    ChunkQuery,
     ChunkRepository,
     EmptyChunks,
     NewChunk,
+    ProjectChunk,
     require_content,
 )
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.domain import require_metadata
+from dataset_backend.pagination import PageParams, PageResult
+from dataset_backend.project.application import ProjectService
 
 
 class ChunkService:
     def __init__(
-        self, repository: ChunkRepository, literature: LiteratureService
+        self,
+        repository: ChunkRepository,
+        literature: LiteratureService,
+        projects: ProjectService,
     ) -> None:
         self._repository = repository
         self._literature = literature
+        self._projects = projects
 
     def upload(
         self, project_id: UUID, literature_id: UUID, items: Sequence[NewChunk]
@@ -53,3 +61,9 @@ class ChunkService:
         if chunk is None:
             raise ChunkNotFound(chunk_id)
         return chunk
+
+    def list_project(
+        self, project_id: UUID, query: ChunkQuery, params: PageParams
+    ) -> PageResult[ProjectChunk]:
+        self._projects.get(project_id)
+        return self._repository.list_project(project_id, query, params)

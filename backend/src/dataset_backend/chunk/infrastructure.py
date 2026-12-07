@@ -6,7 +6,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
-from dataset_backend.chunk.domain import Chunk
+from dataset_backend.chunk.domain import Chunk, ChunkQuery, ProjectChunk
 from dataset_backend.literature.domain import LiteratureNotFound
 from dataset_backend.metadata.domain import CHUNK, MetadataOwner
 from dataset_backend.metadata.infrastructure import (
@@ -14,6 +14,7 @@ from dataset_backend.metadata.infrastructure import (
     load_many_entries,
     replace_entries,
 )
+from dataset_backend.pagination import PageParams, PageResult
 
 
 class PostgresChunkRepository:
@@ -97,10 +98,86 @@ class PostgresChunkRepository:
             metadata = load_entries(connection, _owner(chunk_id))
         return self._chunk(row, metadata)
 
+    def list_project(
+        self, project_id: UUID, query: ChunkQuery, params: PageParams
+    ) -> PageResult[ProjectChunk]:
+        filters = {
+            "project_id": project_id,
+            "literature_id": query.literature_id,
+            "has_questions": query.has_questions,
+        }
+        where = """
+        WHERE c.project_id = %(project_id)s
+        AND (%(literature_id)s::uuid IS NULL OR c.literature_id = %(literature_id)s)
+        AND (
+            %(has_questions)s::boolean IS NULL
+            OR (%(has_questions)s::boolean AND counted.total > 0)
+            OR (NOT %(has_questions)s::boolean AND counted.total = 0)
+        )
+        """
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT c.id, c.project_id, c.literature_id, c.source_name,
+                       c.content, c.created_at, counted.total AS question_count,
+                       literature.literature.name AS literature_name
+                FROM chunk.chunk c
+                LEFT JOIN literature.literature
+                       ON literature.literature.id = c.literature_id
+                CROSS JOIN LATERAL (
+                    SELECT count(*) AS total
+                    FROM question.question q
+                    WHERE q.chunk_id = c.id
+                ) counted
+                {where}
+                ORDER BY c.literature_id ASC NULLS LAST, c.id
+                LIMIT %(limit)s OFFSET %(offset)s
+                """,
+                filters | {"limit": params.limit, "offset": params.offset},
+            ).fetchall()
+            entries = load_many_entries(
+                connection, CHUNK, [row["id"] for row in rows]
+            )
+            counted = connection.execute(
+                f"""
+                SELECT count(*) AS total
+                FROM chunk.chunk c
+                CROSS JOIN LATERAL (
+                    SELECT count(*) AS total
+                    FROM question.question q
+                    WHERE q.chunk_id = c.id
+                ) counted
+                {where}
+                """,
+                filters,
+            ).fetchone()
+        total = 0 if counted is None else counted["total"]
+        return PageResult(
+            items=[
+                self._project_chunk(row, entries.get(row["id"], {})) for row in rows
+            ],
+            total=total,
+        )
+
     def _connect(self) -> psycopg.Connection[DictRow]:
         return psycopg.Connection[DictRow].connect(
             self._database_url,
             row_factory=dict_row,
+        )
+
+    def _project_chunk(
+        self, row: Mapping[str, Any], metadata: dict[str, str]
+    ) -> ProjectChunk:
+        literature_name = row["literature_name"]
+        question_count = row["question_count"]
+        if literature_name is not None and not isinstance(literature_name, str):
+            raise TypeError("chunk literature names must be strings")
+        if not isinstance(question_count, int):
+            raise TypeError("chunk question counts must be integers")
+        return ProjectChunk(
+            chunk=self._chunk(row, metadata),
+            question_count=question_count,
+            literature_name=literature_name,
         )
 
     def _chunk(self, row: Mapping[str, Any], metadata: dict[str, str]) -> Chunk:

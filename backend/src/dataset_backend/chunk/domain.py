@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from dataset_backend.pagination import PageParams, PageResult
+
 
 class ChunkNotFound(Exception):
     def __init__(self, chunk_id: UUID) -> None:
@@ -30,6 +32,14 @@ class NewChunk:
 
 
 @dataclass(frozen=True)
+class ChunkQuery:
+    """项目级块列表的筛选：文献和「有没有问题」。"""
+
+    literature_id: UUID | None = None
+    has_questions: bool | None = None
+
+
+@dataclass(frozen=True)
 class Chunk:
     id: UUID
     project_id: UUID
@@ -38,6 +48,15 @@ class Chunk:
     content: str
     metadata: dict[str, str]
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class ProjectChunk:
+    """项目级块列表里的一块：块本身、问题数和当前文献名称。"""
+
+    chunk: Chunk
+    question_count: int
+    literature_name: str | None
 
 
 class ChunkRepository(Protocol):
@@ -50,6 +69,10 @@ class ChunkRepository(Protocol):
     def get(
         self, project_id: UUID, literature_id: UUID, chunk_id: UUID
     ) -> Chunk | None: ...
+
+    def list_project(
+        self, project_id: UUID, query: ChunkQuery, params: PageParams
+    ) -> PageResult[ProjectChunk]: ...
 
 
 def require_content(content: str) -> str:
