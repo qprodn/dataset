@@ -22,6 +22,45 @@ export type Project = {
   name: string
   created_at: string
   literature_count: number
+  selected_model_id: string | null
+}
+
+export type ProjectModel = {
+  id: string
+  project_id: string
+  name: string
+  base_url: string
+  model_name: string
+  created_at: string
+  updated_at: string
+}
+
+// 新建模型要四个字段都填；改模型时没出现的字段不改，api_key 留空表示不改。
+export type ModelInput = {
+  name: string
+  base_url: string
+  api_key: string
+  model_name: string
+}
+
+export type ModelChanges = {
+  name?: string
+  base_url?: string
+  api_key?: string
+  model_name?: string
+}
+
+export type QuestionLanguage = "source" | "zh" | "en"
+
+export type ProjectSettings = {
+  question_prompt: string
+  question_prompt_customized: boolean
+  question_language: QuestionLanguage
+}
+
+export type ConnectivityResult = {
+  ok: boolean
+  latency_ms: number
 }
 
 export class ApiError extends Error {
@@ -127,6 +166,84 @@ export async function createProject(name: string): Promise<Project> {
 
 export async function getProject(id: string): Promise<Project> {
   return readJson(await request(`/projects/${id}`))
+}
+
+export async function getProjectSettings(projectId: string): Promise<ProjectSettings> {
+  return readJson(await request(`/projects/${projectId}/settings`))
+}
+
+export async function updateProjectSettings(
+  projectId: string,
+  changes: { question_prompt?: string; question_language?: QuestionLanguage },
+): Promise<ProjectSettings> {
+  return readJson(
+    await request(`/projects/${projectId}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    }),
+  )
+}
+
+export async function resetProjectQuestionPrompt(projectId: string): Promise<void> {
+  await request(`/projects/${projectId}/settings/question-prompt`, { method: "DELETE" })
+}
+
+export async function listProjectModels(projectId: string): Promise<ProjectModel[]> {
+  return readJson(await request(`/projects/${projectId}/models`))
+}
+
+export async function createProjectModel(
+  projectId: string,
+  input: ModelInput,
+): Promise<ProjectModel> {
+  return readJson(
+    await request(`/projects/${projectId}/models`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  )
+}
+
+export async function updateProjectModel(
+  projectId: string,
+  modelId: string,
+  changes: ModelChanges,
+): Promise<ProjectModel> {
+  return readJson(
+    await request(`/projects/${projectId}/models/${modelId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    }),
+  )
+}
+
+export async function deleteProjectModel(projectId: string, modelId: string): Promise<void> {
+  await request(`/projects/${projectId}/models/${modelId}`, { method: "DELETE" })
+}
+
+export async function testProjectModel(
+  projectId: string,
+  modelId: string,
+): Promise<ConnectivityResult> {
+  return readJson(
+    await request(`/projects/${projectId}/models/${modelId}/test`, { method: "POST" }),
+  )
+}
+
+export async function selectProjectModel(
+  projectId: string,
+  modelId: string,
+): Promise<Project> {
+  return readJson(
+    await request(`/projects/${projectId}/selected-model`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_id: modelId }),
+    }),
+  )
 }
 
 // 接口地址都带上站点的基础路径（见 vite.config.ts 的 base）和接口入口 /api，页面地址不带 /api。

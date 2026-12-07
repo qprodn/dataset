@@ -1,7 +1,24 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useParams } from "react-router-dom"
-import { ApiError, errorMessage, getProject, type Project } from "../api"
+import {
+  ApiError,
+  errorMessage,
+  getProject,
+  listProjectModels,
+  selectProjectModel,
+  type Project,
+  type ProjectModel,
+} from "../api"
 import { MissingPage } from "./MissingPage"
+
+// 顶栏和设置页共用同一份项目与模型：设置页改完模型后，顶栏立即跟着变。
+export type ProjectShellContext = {
+  project: Project
+  updateProject: (project: Project) => void
+  models: ProjectModel[] | null
+  modelsError: string
+  reloadModels: () => Promise<void>
+}
 
 export const PROJECT_TABS = [
   { slug: "literature", label: "文献" },
@@ -19,6 +36,10 @@ export function ProjectShell() {
   const [project, setProject] = useState<Project | null>(null)
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState("")
+  const [models, setModels] = useState<ProjectModel[] | null>(null)
+  const [modelsError, setModelsError] = useState("")
+  const [switching, setSwitching] = useState(false)
+  const [switchError, setSwitchError] = useState("")
 
   useEffect(() => {
     let cancelled = false
@@ -40,6 +61,44 @@ export function ProjectShell() {
     }
   }, [projectId])
 
+  useEffect(() => {
+    let cancelled = false
+    listProjectModels(projectId)
+      .then((found) => {
+        if (!cancelled) setModels(found)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setModelsError(errorMessage(caught))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  const reloadModels = useCallback(async () => {
+    try {
+      const found = await listProjectModels(projectId)
+      setModels(found)
+      setModelsError("")
+    } catch (caught) {
+      setModelsError(errorMessage(caught))
+    }
+  }, [projectId])
+
+  async function switchModel(modelId: string) {
+    if (project === null || modelId === "" || modelId === project.selected_model_id) return
+    setSwitching(true)
+    setSwitchError("")
+    try {
+      const updated = await selectProjectModel(project.id, modelId)
+      setProject(updated)
+    } catch (caught) {
+      setSwitchError(errorMessage(caught))
+    } finally {
+      setSwitching(false)
+    }
+  }
+
   if (missing) {
     return (
       <>
@@ -55,6 +114,10 @@ export function ProjectShell() {
     return error ? <p className="miss">{error}</p> : <p className="lead">正在读取项目。</p>
   }
 
+  const selectedModelId = models?.some((model) => model.id === project.selected_model_id)
+    ? project.selected_model_id
+    : null
+
   return (
     <>
       <header className="topbar">
@@ -68,9 +131,59 @@ export function ProjectShell() {
             </NavLink>
           ))}
         </nav>
+        <div className="model-switch">
+          <span>本次使用的模型</span>
+          {models === null ? (
+            modelsError ? (
+              <span className="miss">{modelsError}</span>
+            ) : (
+              <span>正在读取模型。</span>
+            )
+          ) : models.length === 0 ? (
+            <>
+              <select aria-label="本次使用的模型" disabled>
+                <option>还没有模型</option>
+              </select>
+              <Link to={`/projects/${project.id}/settings`}>去设置页添加</Link>
+            </>
+          ) : (
+            <select
+              aria-label="本次使用的模型"
+              value={selectedModelId ?? ""}
+              disabled={switching}
+              onChange={(event) => {
+                void switchModel(event.target.value)
+              }}
+            >
+              {selectedModelId === null ? (
+                <option value="" disabled>
+                  未选中
+                </option>
+              ) : null}
+              {models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {switchError ? (
+            <span className="miss" role="alert">
+              {switchError}
+            </span>
+          ) : null}
+        </div>
       </header>
       <main className="wrap">
-        <Outlet />
+        <Outlet
+          context={{
+            project,
+            updateProject: setProject,
+            models,
+            modelsError,
+            reloadModels,
+          } satisfies ProjectShellContext}
+        />
       </main>
     </>
   )

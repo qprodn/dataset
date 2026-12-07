@@ -208,6 +208,42 @@ a { color: var(--link); }
   border: 0;
 }
 
+.model-switch select {
+  width: auto;
+  max-width: 200px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 24px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.model-switch select:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: default;
+}
+
+.model-switch a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.model-switch a:hover { text-decoration: underline; }
+
+.model-switch .miss {
+  max-width: 220px;
+  white-space: normal;
+}
+
 .wrap {
   width: min(var(--page), calc(100% - 64px));
   margin: 0 auto;
@@ -661,6 +697,7 @@ label.radio input {
 
 input[type="text"],
 input[type="number"],
+input[type="password"],
 textarea {
   display: block;
   width: 100%;
