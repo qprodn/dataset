@@ -16,7 +16,7 @@ AI 生成的输入是这篇文献所有文本块正文按 id 拼接，截断到 
 
 **Blocked by:** 02: 模型配置与项目设置接口、03: 模型客户端与连通性测试
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 列表按 `pair_number`；空文献是空数组。
 - [ ] 整组替换：旧对消失、新对 `pair_number` 从 1 起；已有问题的 `ga_pair_id` 全部为空，问题还在（直查库核对）。
