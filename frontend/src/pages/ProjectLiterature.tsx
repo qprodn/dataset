@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
-import { errorMessage, listProjectLiterature, type Literature, type Paged } from "../api"
+import {
+  errorMessage,
+  literatureOriginalUrl,
+  listProjectLiterature,
+  type Literature,
+  type Paged,
+} from "../api"
 import { MetadataFields } from "../MetadataFields"
-import { formatMetadata } from "../metadata"
 import { PageNav } from "../PageNav"
 import {
   conditionRows,
@@ -146,18 +151,29 @@ export function ProjectLiterature() {
             <thead>
               <tr>
                 <th scope="col">文献</th>
-                <th scope="col">文献 metadata</th>
+                <th scope="col">操作</th>
               </tr>
             </thead>
             <tbody>
               {items.map((literature) => (
                 <tr key={literature.id}>
+                  <td>{literature.name}</td>
                   <td>
-                    <Link to={literaturePath(`${listPath}/${literature.id}`, searchParams)}>
-                      {literature.name}
-                    </Link>
+                    <div className="actions">
+                      <Link
+                        className="btn"
+                        to={literaturePath(`${listPath}/${literature.id}`, searchParams)}
+                      >
+                        详情
+                      </Link>
+                      <a
+                        className="btn"
+                        href={literatureOriginalUrl(projectId, literature.id)}
+                      >
+                        下载原件
+                      </a>
+                    </div>
                   </td>
-                  <td>{formatMetadata(literature.metadata)}</td>
                 </tr>
               ))}
             </tbody>
