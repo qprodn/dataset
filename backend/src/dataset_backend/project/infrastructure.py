@@ -28,7 +28,7 @@ class PostgresProjectRepository:
         with self._connect() as connection:
             row = connection.execute(
                 """
-                SELECT id, name, created_at
+                SELECT id, name, created_at, selected_model_id
                 FROM project.project
                 WHERE id = %(id)s
                 """,
@@ -43,7 +43,7 @@ class PostgresProjectRepository:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT id, name, created_at
+                SELECT id, name, created_at, selected_model_id
                 FROM project.project
                 ORDER BY id DESC
                 LIMIT %(limit)s OFFSET %(offset)s
@@ -59,6 +59,46 @@ class PostgresProjectRepository:
             items=[self._project(row, counts.get(row["id"], 0)) for row in rows],
             total=total,
         )
+
+    def set_selected_model(self, project_id: UUID, model_id: UUID | None) -> None:
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                """
+                UPDATE project.project
+                SET selected_model_id = %(model_id)s
+                WHERE id = %(project_id)s
+                """,
+                {"project_id": project_id, "model_id": model_id},
+            )
+
+    def get_setting(self, project_id: UUID, key: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT value FROM project.setting
+                WHERE project_id = %(project_id)s AND key = %(key)s
+                """,
+                {"project_id": project_id, "key": key},
+            ).fetchone()
+        return None if row is None else row["value"]
+
+    def set_setting(self, project_id: UUID, key: str, value: str) -> None:
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                """
+                INSERT INTO project.setting (project_id, key, value)
+                VALUES (%(project_id)s, %(key)s, %(value)s)
+                ON CONFLICT (project_id, key) DO UPDATE SET value = EXCLUDED.value
+                """,
+                {"project_id": project_id, "key": key, "value": value},
+            )
+
+    def delete_setting(self, project_id: UUID, key: str) -> None:
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                """DELETE FROM project.setting WHERE project_id = %(project_id)s AND key = %(key)s""",
+                {"project_id": project_id, "key": key},
+            )
 
     def _connect(self) -> psycopg.Connection[DictRow]:
         return psycopg.Connection[DictRow].connect(
@@ -81,11 +121,15 @@ class PostgresProjectRepository:
             raise TypeError("project timestamps must be datetimes")
         if not isinstance(literature_count, int):
             raise TypeError("project literature counts must be integers")
+        selected_model_id = row["selected_model_id"]
+        if selected_model_id is not None and not isinstance(selected_model_id, UUID):
+            raise TypeError("project selected model ids must be uuids")
         return Project(
             id=project_id,
             name=name,
             created_at=_utc(created_at),
             literature_count=literature_count,
+            selected_model_id=selected_model_id,
         )
 
 

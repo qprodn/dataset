@@ -15,13 +15,16 @@ from dataset_backend.file.infrastructure import PostgresObjectRepository
 from dataset_backend.literature.application import LiteratureService
 from dataset_backend.literature.http import literature_router
 from dataset_backend.literature.infrastructure import PostgresLiteratureRepository
+from dataset_backend.model.application import ModelService
+from dataset_backend.model.http import model_router
+from dataset_backend.model.infrastructure import PostgresModelRepository
 from dataset_backend.project.application import ProjectService
 from dataset_backend.project.http import project_router
 from dataset_backend.project.infrastructure import PostgresProjectRepository
 from dataset_backend.schema import apply_schema
 
 
-DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献和原始文献下的文本块三部分；问题、答案和各种导出还没有做成接口。
+DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块，以及项目的问题生成设置和模型配置；问题本身、答案和各种导出还没有做成接口。
 
 **约定**
 
@@ -47,6 +50,9 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 5. `GET /projects/{project_id}/literature/{literature_id}/original` 取原件
 6. `PATCH /projects/{project_id}/literature/{literature_id}` 改名称或文献 metadata
 7. `DELETE /projects/{project_id}/literature/{literature_id}` 删除（默认连带删它的文本块）
+8. `POST /projects/{project_id}/models` 添加模型；第一个自动选中
+9. `PUT /projects/{project_id}/selected-model` 换当前使用的模型
+10. `PATCH /projects/{project_id}/settings` 改问题提示词或输出语言
 """
 
 TAGS = [
@@ -61,6 +67,10 @@ TAGS = [
     {
         "name": "文本块",
         "description": "文本块由外部程序切好，整批上传到一篇原始文献下面，重传整组覆盖。列出和取单块都在文献内做；删除文献默认连带删块，也可以选择保留，保留的块记着上传时的来源文献名称。",
+    },
+    {
+        "name": "模型配置",
+        "description": "每个项目自己配置 OpenAI 兼容的模型，可以有多个，其中一个是当前选中的。问题生成和 GA 对生成都用选中的这个模型。密钥只写不回显。",
     },
     {"name": "健康检查", "description": "探活。"},
 ]
@@ -77,6 +87,7 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     project = ProjectService(PostgresProjectRepository(database_url))
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
     chunks = ChunkService(PostgresChunkRepository(database_url), literature)
+    models = ModelService(PostgresModelRepository(database_url), project)
     app = FastAPI(
         title="数据集制作 API",
         description=DESCRIPTION,
@@ -86,6 +97,7 @@ def create_app(database_url: str, object_store: ObjectStore) -> FastAPI:
     app.state.database_url = database_url
     app.include_router(literature_router(literature), tags=["原始文献"])
     app.include_router(chunk_router(chunks), tags=["文本块"])
+    app.include_router(model_router(models), tags=["模型配置"])
     app.include_router(project_router(project), tags=["项目"])
 
     @app.get(
