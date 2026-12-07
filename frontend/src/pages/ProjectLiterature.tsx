@@ -163,7 +163,7 @@ export function ProjectLiterature() {
       {showEmptyPage ? <p className="lead">这一页是空的，往前翻一页。</p> : null}
       {items && items.length > 0 ? (
         <div className="table-card">
-          <table>
+          <table className="row-actions">
             <thead>
               <tr>
                 <th scope="col">文献</th>

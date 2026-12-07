@@ -523,6 +523,8 @@ td a:hover { text-decoration: underline; }
 
 .table-card .btn { min-height: 32px; }
 
+table.row-actions td { vertical-align: middle; }
+
 tr:has(.miss),
 tr:has(.miss):hover td { background: var(--danger-bg); }
 
