@@ -17,18 +17,20 @@
 
 **Blocked by:** 01: 建模型、设置、GA 对、问题四张表
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 问题列表：分页；按 id 升序；`literature_id`、`chunk_id`、`q` 三个筛选可组合；`q` 对问题文本模糊匹配。
-- [ ] 问题响应带 `ga_pair`、`source_name`、`literature_name`；GA 对不存在时为空；文献删除后 `literature_name` 为空但 `source_name` 还在。
-- [ ] 手写新增：201；块属于别的项目 404；空白文本 422；允许重复文本。
-- [ ] 改文本：200；只改 `text`；`ga_pair_id` 不变；空白文本 422。
-- [ ] 删除：204；删第二次 404。
-- [ ] 项目级块列表：分页；按 `literature_id` 空值在后、`id` 升序；`question_count` 正确；`has_questions=false` 只回零问题的块；`literature_id` 只回该文献的块。
-- [ ] 越权即不存在：跨项目的问题、块、文献都 404。
-- [ ] OpenAPI 中文标题和说明；文档完整性测试通过。
-- [ ] 进程内测试覆盖以上每一条；现有测试全部通过；类型检查通过。
+- [x] 问题列表：分页；按 id 升序；`literature_id`、`chunk_id`、`q` 三个筛选可组合；`q` 对问题文本模糊匹配。
+- [x] 问题响应带 `ga_pair`、`source_name`、`literature_name`；GA 对不存在时为空；文献删除后 `literature_name` 为空但 `source_name` 还在。
+- [x] 手写新增：201；块属于别的项目 404；空白文本 422；允许重复文本。
+- [x] 改文本：200；只改 `text`；`ga_pair_id` 不变；空白文本 422。
+- [x] 删除：204；删第二次 404。
+- [x] 项目级块列表：分页；按 `literature_id` 空值在后、`id` 升序；`question_count` 正确；`has_questions=false` 只回零问题的块；`literature_id` 只回该文献的块。
+- [x] 越权即不存在：跨项目的问题、块、文献都 404。
+- [x] OpenAPI 中文标题和说明；文档完整性测试通过。
+- [x] 进程内测试覆盖以上每一条；现有测试全部通过；类型检查通过。
 
 不做：问题生成（06 号票）、删除约束（07 号票）、前端。
 
 ## Comments
+
+- 2026-12-07 05 完成：`5b3e5ef`。191 条测试全绿，pyright 干净。
