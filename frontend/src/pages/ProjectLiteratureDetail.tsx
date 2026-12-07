@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
   ApiError,
-  deleteProjectLiterature,
   errorMessage,
   getProjectLiterature,
   listProjectChunks,
@@ -11,6 +10,7 @@ import {
   type Chunk,
   type Literature,
 } from "../api"
+import { DeleteLiteratureDialog } from "../DeleteLiteratureDialog"
 import { MetadataFields } from "../MetadataFields"
 import { downloadText, safeFileName } from "../download"
 import { literaturePath } from "../literatureSearch"
@@ -87,18 +87,6 @@ export function ProjectLiteratureDetail() {
     }
   }
 
-  async function remove() {
-    setPending(true)
-    setError("")
-    try {
-      await deleteProjectLiterature(projectId, literatureId, false)
-      navigate(listTo)
-    } catch (caught) {
-      setError(errorMessage(caught))
-      setPending(false)
-    }
-  }
-
   if (missing) {
     return (
       <>
@@ -141,39 +129,19 @@ export function ProjectLiteratureDetail() {
           <input type="text" value={name} required onChange={(event) => setName(event.target.value)} />
         </label>
         <MetadataFields rows={rows} onChange={setRows} />
-        {error && !confirming ? <p className="miss">{error}</p> : null}
+        {error ? <p className="miss">{error}</p> : null}
         <div className="btn-row end">
           <button className="btn primary" type="submit" disabled={pending}>
             保存
           </button>
         </div>
       </form>
-      {confirming ? (
-        <section className="sheet danger">
-          <h1>
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                fill="currentColor"
-                fillRule="evenodd"
-                d="M8 1.25a6.75 6.75 0 1 0 .001 13.5A6.75 6.75 0 0 0 8 1.25zm0 2.85a.75.75 0 0 1 .75.75v3.3a.75.75 0 0 1-1.5 0v-3.3a.75.75 0 0 1 .75-.75zM8 10.25a.85.85 0 1 1 0 1.7.85.85 0 0 1 0-1.7z"
-              />
-            </svg>
-            删除《{literature.name}》
-          </h1>
-          <p className="lead">
-            将删掉这篇原始文献、它的文献 metadata 和它的原件。删掉之后不能撤销。
-          </p>
-          {error ? <p className="miss">{error}</p> : null}
-          <div className="btn-row">
-            <button className="btn" type="button" onClick={() => setConfirming(false)}>
-              取消
-            </button>
-            <button className="btn danger primary" type="button" disabled={pending} onClick={remove}>
-              删除
-            </button>
-          </div>
-        </section>
-      ) : null}
+      <DeleteLiteratureDialog
+        projectId={projectId}
+        literature={confirming ? literature : null}
+        onClose={() => setConfirming(false)}
+        onDeleted={() => navigate(listTo)}
+      />
       <section className="chunks">
         <div className="group-head">
           <h2>文本块</h2>
