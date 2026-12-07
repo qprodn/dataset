@@ -11,6 +11,7 @@ import {
   type Literature,
 } from "../api"
 import { DeleteLiteratureDialog } from "../DeleteLiteratureDialog"
+import { GaPairSection } from "../GaPairSection"
 import { MetadataFields } from "../MetadataFields"
 import { downloadText, safeFileName } from "../download"
 import { literaturePath } from "../literatureSearch"
@@ -142,6 +143,7 @@ export function ProjectLiteratureDetail() {
         onClose={() => setConfirming(false)}
         onDeleted={() => navigate(listTo)}
       />
+      <GaPairSection projectId={projectId} literatureId={literatureId} />
       <section className="chunks">
         <div className="group-head">
           <h2>文本块</h2>

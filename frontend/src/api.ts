@@ -63,6 +63,31 @@ export type ConnectivityResult = {
   latency_ms: number
 }
 
+export type GaPair = {
+  id: string
+  project_id: string
+  literature_id: string
+  pair_number: number
+  genre_title: string
+  genre_desc: string
+  audience_title: string
+  audience_desc: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+// 保存整组时每一对只带这五个字段；数组顺序就是保存后的 pair_number 顺序。
+export type GaPairFields = {
+  genre_title: string
+  genre_desc: string
+  audience_title: string
+  audience_desc: string
+  is_active: boolean
+}
+
+export type GaPairMode = "append" | "overwrite"
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -148,6 +173,77 @@ export async function deleteProjectLiterature(
   await request(`/projects/${projectId}/literature/${id}?keep_chunks=${keepChunks}`, {
     method: "DELETE",
   })
+}
+
+export async function listGaPairs(
+  projectId: string,
+  literatureId: string,
+): Promise<GaPair[]> {
+  return readJson(
+    await request(`/projects/${projectId}/literature/${literatureId}/ga-pairs`),
+  )
+}
+
+// 整组替换：旧的 GA 对连同 id 一起消失，已有问题的 ga_pair_id 由服务端置空。
+export async function replaceGaPairs(
+  projectId: string,
+  literatureId: string,
+  pairs: GaPairFields[],
+): Promise<GaPair[]> {
+  return readJson(
+    await request(`/projects/${projectId}/literature/${literatureId}/ga-pairs`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pairs }),
+    }),
+  )
+}
+
+// append 在现有对后面加 5 对；overwrite 先清空整组再写 5 对。
+export async function generateGaPairs(
+  projectId: string,
+  literatureId: string,
+  mode: GaPairMode,
+): Promise<GaPair[]> {
+  return readJson(
+    await request(
+      `/projects/${projectId}/literature/${literatureId}/ga-pairs/generate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      },
+    ),
+  )
+}
+
+export async function setGaPairActive(
+  projectId: string,
+  literatureId: string,
+  gaPairId: string,
+  isActive: boolean,
+): Promise<GaPair> {
+  return readJson(
+    await request(
+      `/projects/${projectId}/literature/${literatureId}/ga-pairs/${gaPairId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: isActive }),
+      },
+    ),
+  )
+}
+
+export async function deleteGaPair(
+  projectId: string,
+  literatureId: string,
+  gaPairId: string,
+): Promise<void> {
+  await request(
+    `/projects/${projectId}/literature/${literatureId}/ga-pairs/${gaPairId}`,
+    { method: "DELETE" },
+  )
 }
 
 export async function listProjects(page = 1): Promise<Paged<Project>> {
