@@ -54,6 +54,14 @@ AND NOT EXISTS (
           AND entry.key = wanted.entry_key
     )
 )
+AND (
+    NOT %(without_ga_pairs)s::boolean
+    OR NOT EXISTS (
+        SELECT 1 FROM literature.ga_pair pair
+        WHERE pair.project_id = literature.literature.project_id
+          AND pair.literature_id = literature.literature.id
+    )
+)
 """
 
 
@@ -100,6 +108,7 @@ class PostgresLiteratureRepository:
             "match_keys": [match.key for match in query.matches],
             "match_values": [match.value for match in query.matches],
             "has_keys": list(query.has_keys),
+            "without_ga_pairs": query.without_ga_pairs,
         }
         with self._connect() as connection:
             rows = connection.execute(

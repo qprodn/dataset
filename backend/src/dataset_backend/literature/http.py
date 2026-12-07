@@ -303,6 +303,12 @@ def literature_router(service: LiteratureService) -> APIRouter:
                 examples=["来源"],
             ),
         ] = [],
+        without_ga_pairs: Annotated[
+            bool | None,
+            Query(
+                description="只看还一对 GA 对都没有的文献。`true` 时有启用或停用的对都不算；不带或 `false` 不筛。给批量补齐 GA 对用。",
+            ),
+        ] = None,
         page: Annotated[
             int | None,
             Query(description="页码，从 1 开始。不带就是第 1 页。"),
@@ -324,6 +330,7 @@ def literature_router(service: LiteratureService) -> APIRouter:
           第 1 个 key 对第 1 个 value，第 2 个对第 2 个，以此类推。
           两个参数的个数必须相等；每一对要么都填，要么都空（都空的这对不算条件），只填一半就不合规。
         - `metadata_has`：文献 metadata 里有这些键，值不限。空白的忽略。
+        - `without_ga_pairs`：写 `true` 时只返回还一对 GA 对都没有的文献，有停用对也不算「没有」。
 
         检索条件不合规返回 422，`detail` 是 `metadata key and value must both be set`；
         分页参数越界也返回 422，`detail` 见总述。
@@ -333,9 +340,17 @@ def literature_router(service: LiteratureService) -> APIRouter:
         ```
         GET /projects/{project_id}/literature?name=规程&metadata_key=年份&metadata_value=2021&metadata_has=来源
         ```
+
+        例：找还没有 GA 对的文献。
+
+        ```
+        GET /projects/{project_id}/literature?without_ga_pairs=true
+        ```
         """
         try:
-            query = literature_query(name, metadata_key, metadata_value, metadata_has)
+            query = literature_query(
+                name, metadata_key, metadata_value, metadata_has, without_ga_pairs
+            )
             params = page_params(page, page_size)
             result = service.list(project_id, query, params)
         except InvalidLiteratureQuery as error:

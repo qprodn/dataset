@@ -57,6 +57,7 @@ class LiteratureQuery:
     name: str | None = None
     matches: tuple[MetadataMatch, ...] = ()
     has_keys: tuple[str, ...] = ()
+    without_ga_pairs: bool = False
 
 
 class LiteratureRepository(Protocol):
@@ -80,6 +81,7 @@ def literature_query(
     metadata_keys: Sequence[str],
     metadata_values: Sequence[str],
     metadata_has: Sequence[str],
+    without_ga_pairs: bool | None = None,
 ) -> LiteratureQuery:
     cleaned_name = None if name is None or name.strip() == "" else name.strip()
     if len(metadata_keys) != len(metadata_values):
@@ -93,7 +95,12 @@ def literature_query(
         if key_set:
             matches.append(MetadataMatch(key=key, value=value))
     has_keys = tuple(key for key in metadata_has if key.strip() != "")
-    return LiteratureQuery(name=cleaned_name, matches=tuple(matches), has_keys=has_keys)
+    return LiteratureQuery(
+        name=cleaned_name,
+        matches=tuple(matches),
+        has_keys=has_keys,
+        without_ga_pairs=bool(without_ga_pairs),
+    )
 
 
 def require_metadata(value: object) -> dict[str, str]:
