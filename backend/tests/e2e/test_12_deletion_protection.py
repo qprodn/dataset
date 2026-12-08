@@ -45,7 +45,7 @@ def test_deleting_literature_with_questions_is_rejected_until_the_questions_are_
     ]
     if optional_storage is not None:
         assert optional_storage.literature_row(literature_id) is not None
-        assert [row[0] for row in optional_storage.chunk_rows(literature_id)] == [
+        assert [row[1] for row in optional_storage.chunk_rows(literature_id)] == [
             "第一块正文。",
             "第二块正文。",
         ]
@@ -88,7 +88,7 @@ def test_reuploading_chunks_over_questioned_chunks_is_rejected_until_questions_a
         asked["id"]
     ]
     if optional_storage is not None:
-        assert [row[0] for row in optional_storage.chunk_rows(literature_id)] == [
+        assert [row[1] for row in optional_storage.chunk_rows(literature_id)] == [
             "旧块一。",
             "旧块二。",
         ]
@@ -105,7 +105,7 @@ def test_reuploading_chunks_over_questioned_chunks_is_rejected_until_questions_a
         assert gone.status_code == 404, describe(gone)
     assert workspace.questions(literature_id=literature_id) == []
     if optional_storage is not None:
-        assert [row[0] for row in optional_storage.chunk_rows(literature_id)] == [
+        assert [row[1] for row in optional_storage.chunk_rows(literature_id)] == [
             "新块。"
         ]
         assert optional_storage.question_rows(literature_id) == []
