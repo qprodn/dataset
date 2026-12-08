@@ -23,7 +23,7 @@
 
 **Blocked by:** 05: 问题增删改查与项目级文本块列表、06: 单块问题生成接口
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 块页按文献分组；已删文献的块按 `source_name` 分组并标注。
 - [ ] 筛文献、筛还没有问题、分页都正确；`question_count` 显示正确。
