@@ -16,7 +16,10 @@ from dataset_backend.llm.domain import (
     LlmUpstreamError,
 )
 from dataset_backend.llm.http import llm_http_error
-from dataset_backend.llm.sdk import OpenAiLlmClientFactory
+from dataset_backend.llm.sdk import (
+    OPENCODE_SESSION_HEADER,
+    OpenAiLlmClientFactory,
+)
 from dataset_backend.main import create_app
 from dataset_backend.model.domain import ProjectModel
 
@@ -159,6 +162,7 @@ def test_the_sdk_client_uses_the_fixed_settings(monkeypatch: pytest.MonkeyPatch)
         "api_key": "sk-test",
         "timeout": 120.0,
         "max_retries": 2,
+        "http_client": None,
     }
 
 
@@ -211,8 +215,89 @@ def test_the_sdk_request_uses_the_fixed_generation_parameters(
             "messages": [{"role": "user", "content": "你好"}],
             "temperature": 0.7,
             "max_tokens": 8192,
+            "extra_headers": None,
         }
     ]
+
+
+def _model_at(base_url: str) -> ProjectModel:
+    return ProjectModel(
+        id=uuid4(),
+        project_id=uuid4(),
+        name="OpenCode Go",
+        base_url=base_url,
+        api_key="sk-go",
+        model_name="deepseek-v4.1-flash",
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+
+
+def _chat_completion_body() -> dict[str, object]:
+    return {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "OK"},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
+
+
+def test_opencode_go_requests_carry_a_fresh_session_header() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_chat_completion_body())
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = OpenAiLlmClientFactory(http_client).client_for(
+            _model_at("https://opencode.ai/inference/go/openai/v1")
+        )
+        assert client.complete("第一轮") == "OK"
+        assert client.complete("第二轮") == "OK"
+
+    assert len(requests) == 2
+    session_ids = [request.headers[OPENCODE_SESSION_HEADER] for request in requests]
+    assert session_ids[0] != session_ids[1]
+    for session_id in session_ids:
+        UUID(session_id)
+    assert all(
+        request.headers["User-Agent"] == "dataset-backend/1.0"
+        for request in requests
+    )
+
+
+@pytest.mark.parametrize(
+    ("base_url", "sends_session"),
+    [
+        ("https://opencode.ai/inference/go/openai/v1", True),
+        ("https://opencode.ai/zen/go/v1", True),
+        ("https://opencode.ai/inference/openai/v1", False),
+        ("http://localhost:11434/v1", False),
+    ],
+)
+def test_session_header_is_only_sent_to_opencode_go(
+    base_url: str, sends_session: bool
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_chat_completion_body())
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http_client:
+        client = OpenAiLlmClientFactory(http_client).client_for(_model_at(base_url))
+        assert client.complete("hello") == "OK"
+
+    assert (OPENCODE_SESSION_HEADER in requests[0].headers) is sends_session
 
 
 def test_sdk_failures_become_domain_errors() -> None:

@@ -11,6 +11,8 @@ from .config import E2EConfig, ModelConfig
 from .storage import Storage
 from .workspace import Case, Json, Workspace
 
+_GENERATION_TIMEOUT = 180.0
+
 
 @pytest.fixture(scope="session")
 def model_config(e2e_config: E2EConfig) -> ModelConfig:
@@ -82,7 +84,7 @@ def test_ai_ga_pairs_append_five_and_overwrite_the_whole_group(
     assert _put_pairs(workspace, literature_id, []) == []
 
     first = workspace.api.post(
-        workspace.ga_pairs_generate_path(literature_id), json={"mode": "append"}
+        workspace.ga_pairs_generate_path(literature_id), json={"mode": "append"}, timeout=_GENERATION_TIMEOUT
     )
     workspace.api.expect(first, 201)
     first_group = first.json()
@@ -97,7 +99,7 @@ def test_ai_ga_pairs_append_five_and_overwrite_the_whole_group(
         ]
 
     second = workspace.api.post(
-        workspace.ga_pairs_generate_path(literature_id), json={"mode": "append"}
+        workspace.ga_pairs_generate_path(literature_id), json={"mode": "append"}, timeout=_GENERATION_TIMEOUT
     )
     workspace.api.expect(second, 201)
     appended = second.json()
@@ -106,7 +108,7 @@ def test_ai_ga_pairs_append_five_and_overwrite_the_whole_group(
     assert [item["id"] for item in appended[:5]] == [item["id"] for item in first_group]
 
     overwritten = workspace.api.post(
-        workspace.ga_pairs_generate_path(literature_id), json={"mode": "overwrite"}
+        workspace.ga_pairs_generate_path(literature_id), json={"mode": "overwrite"}, timeout=_GENERATION_TIMEOUT
     )
     workspace.api.expect(overwritten, 201)
     replaced = overwritten.json()
@@ -135,7 +137,7 @@ def test_question_generation_without_pairs_and_with_one_active_pair(
     _put_pairs(workspace, literature_id, [])
 
     pairless = workspace.api.post(
-        workspace.questions_generate_path(chunk["id"]), json={"count": 2}
+        workspace.questions_generate_path(chunk["id"]), json={"count": 2}, timeout=_GENERATION_TIMEOUT
     )
     workspace.api.expect(pairless, 201)
     body = pairless.json()
@@ -152,7 +154,7 @@ def test_question_generation_without_pairs_and_with_one_active_pair(
     assert pairs[1]["is_active"] is False
 
     with_pair = workspace.api.post(
-        workspace.questions_generate_path(chunk["id"]), json={"count": 2}
+        workspace.questions_generate_path(chunk["id"]), json={"count": 2}, timeout=_GENERATION_TIMEOUT
     )
     workspace.api.expect(with_pair, 201)
     generated = with_pair.json()

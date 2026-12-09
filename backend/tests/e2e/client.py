@@ -38,12 +38,23 @@ class Api:
         self._client.close()
 
     def request(
-        self, method: str, path: str, *, size_bytes: int = 0, **kwargs: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        size_bytes: int = 0,
+        timeout: float | None = None,
+        **kwargs: Any,
     ) -> httpx.Response:
-        """发一个请求。size_bytes 是请求或响应里文件的大小，超时按它放宽。"""
+        """发一个请求。size_bytes 是请求或响应里文件的大小，超时按它放宽。
+
+        `timeout` 给真正调模型的接口用：后端自己的模型超时是 120 秒，30 秒的
+        普通请求超时撑不住。
+        """
         url = self.base_url + path
+        effective = timeout_for(size_bytes) if timeout is None else timeout
         try:
-            return self._client.request(method, url, timeout=timeout_for(size_bytes), **kwargs)
+            return self._client.request(method, url, timeout=effective, **kwargs)
         except httpx.HTTPError as error:
             raise ApiError(
                 f"{method} {url} 没有拿到响应：{type(error).__name__}: {error}"
