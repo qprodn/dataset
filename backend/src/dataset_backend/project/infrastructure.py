@@ -7,7 +7,7 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 
 from dataset_backend.pagination import PageParams, PageResult
-from dataset_backend.project.domain import Project
+from dataset_backend.project.domain import Project, ProjectNotFound
 
 
 class PostgresProjectRepository:
@@ -30,7 +30,7 @@ class PostgresProjectRepository:
                 """
                 SELECT id, name, created_at, selected_model_id
                 FROM project.project
-                WHERE id = %(id)s
+                WHERE id = %(id)s AND deleted_at IS NULL
                 """,
                 {"id": project_id},
             ).fetchone()
@@ -45,6 +45,7 @@ class PostgresProjectRepository:
                 """
                 SELECT id, name, created_at, selected_model_id
                 FROM project.project
+                WHERE deleted_at IS NULL
                 ORDER BY id DESC
                 LIMIT %(limit)s OFFSET %(offset)s
                 """,
@@ -52,7 +53,7 @@ class PostgresProjectRepository:
             ).fetchall()
             counts = _literature_counts(connection, [row["id"] for row in rows])
             counted = connection.execute(
-                "SELECT count(*) AS total FROM project.project"
+                "SELECT count(*) AS total FROM project.project WHERE deleted_at IS NULL"
             ).fetchone()
         total = 0 if counted is None else counted["total"]
         return PageResult(
@@ -69,6 +70,107 @@ class PostgresProjectRepository:
                 WHERE id = %(project_id)s
                 """,
                 {"project_id": project_id, "model_id": model_id},
+            )
+
+    def exists_including_deleted(self, project_id: UUID) -> bool:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM project.project WHERE id = %(project_id)s",
+                {"project_id": project_id},
+            ).fetchone()
+        return row is not None
+
+    def soft_delete(self, project_id: UUID) -> None:
+        """把项目标记成已删除，所有查询从此看不到它；行和内容都还留着。"""
+        with psycopg.connect(self._database_url) as connection:
+            deleted = connection.execute(
+                """
+                UPDATE project.project
+                SET deleted_at = now()
+                WHERE id = %(project_id)s AND deleted_at IS NULL
+                """,
+                {"project_id": project_id},
+            )
+            if deleted.rowcount == 0:
+                raise ProjectNotFound(project_id)
+
+    def original_ids(self, project_id: UUID) -> list[UUID]:
+        """项目里全部文献的原件编号，交给 FileService 删原件。"""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT original_id FROM literature.literature
+                WHERE project_id = %(project_id)s
+                """,
+                {"project_id": project_id},
+            ).fetchall()
+        originals: list[UUID] = []
+        for row in rows:
+            original_id = row["original_id"]
+            if not isinstance(original_id, UUID):
+                raise TypeError("literature original ids must be uuids")
+            originals.append(original_id)
+        return originals
+
+    def hard_delete(self, project_id: UUID) -> None:
+        """在一个事务里删掉项目和它下面的全部行；原件由调用方先删。"""
+        with psycopg.connect(self._database_url) as connection:
+            locked = connection.execute(
+                "SELECT id FROM project.project WHERE id = %(project_id)s FOR UPDATE",
+                {"project_id": project_id},
+            ).fetchone()
+            if locked is None:
+                raise ProjectNotFound(project_id)
+            params = {"project_id": project_id}
+            connection.execute(
+                """
+                DELETE FROM metadata.entry
+                WHERE owner_type = 'chunk'
+                  AND owner_id IN (
+                      SELECT id FROM chunk.chunk
+                      WHERE project_id = %(project_id)s
+                  )
+                """,
+                params,
+            )
+            connection.execute(
+                """
+                DELETE FROM metadata.entry
+                WHERE owner_type = 'literature'
+                  AND owner_id IN (
+                      SELECT id FROM literature.literature
+                      WHERE project_id = %(project_id)s
+                  )
+                """,
+                params,
+            )
+            connection.execute(
+                "DELETE FROM question.question WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM literature.ga_pair WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM chunk.chunk WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM literature.literature WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM project.model WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM project.setting WHERE project_id = %(project_id)s",
+                params,
+            )
+            connection.execute(
+                "DELETE FROM project.project WHERE id = %(project_id)s",
+                params,
             )
 
     def get_setting(self, project_id: UUID, key: str) -> str | None:

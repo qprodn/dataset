@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
+from dataset_backend.file.application import FileService
 from dataset_backend.names import require_name
 from dataset_backend.pagination import PageParams, PageResult
 from dataset_backend.project.domain import (
@@ -19,8 +20,9 @@ _LANGUAGE_KEY = "question_language"
 
 
 class ProjectService:
-    def __init__(self, repository: ProjectRepository) -> None:
+    def __init__(self, repository: ProjectRepository, files: FileService) -> None:
         self._repository = repository
+        self._files = files
 
     def create(self, name: str) -> Project:
         now = datetime.now(UTC)
@@ -46,6 +48,19 @@ class ProjectService:
         self.get(project_id)
         self._repository.set_selected_model(project_id, model_id)
         return self.get(project_id)
+
+    def delete(self, project_id: UUID, *, force_del: bool = False) -> None:
+        """默认逻辑删除；force_del 时先删原件，再在一个事务里删掉全部行。"""
+        if not force_del:
+            self.get(project_id)
+            self._repository.soft_delete(project_id)
+            return
+        if not self._repository.exists_including_deleted(project_id):
+            raise ProjectNotFound(project_id)
+        # 原件删失败就让请求失败，库还没动，项目还在，可以重试。文件行和对象的删除都是幂等的。
+        for original_id in self._repository.original_ids(project_id):
+            self._files.delete(original_id)
+        self._repository.hard_delete(project_id)
 
     def get_settings(self, project_id: UUID) -> ProjectSettings:
         self.get(project_id)

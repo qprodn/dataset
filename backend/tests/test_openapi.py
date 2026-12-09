@@ -96,3 +96,27 @@ def test_delete_and_reupload_document_question_protection(
     # 重传被旧块上的问题拦住。
     assert "问题" in uploaded["description"]
     assert "问题" in uploaded["responses"]["422"]["description"]
+
+
+def test_project_delete_documents_logical_delete_and_force_del(
+    client: TestClient,
+) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    deleted = paths["/projects/{project_id}"]["delete"]
+
+    assert deleted["summary"] == "删除项目"
+    parameters = {parameter["name"]: parameter for parameter in deleted["parameters"]}
+    assert set(parameters) == {"project_id", "force_del"}
+    force = parameters["force_del"]
+    assert force["in"] == "query"
+    assert force["schema"]["default"] is False
+    assert "逻辑删除" in force["description"]
+    assert "彻底删除" in force["description"]
+    # 说明里写清两种语义和彻底删除会连原件一起删。
+    assert "逻辑删除" in deleted["description"]
+    assert "彻底删除" in deleted["description"]
+    assert "原件" in deleted["description"]
+    assert deleted["responses"]["204"]["description"] == "已删除，没有响应体。"
+    assert "404" in deleted["responses"]
+    assert "force_del" in deleted["responses"]["422"]["description"]
+

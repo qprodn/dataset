@@ -182,6 +182,39 @@ _CREATE_INVALID: Responses = {
 }
 
 
+_DELETE_INVALID: Responses = {
+    422: {
+        "description": "路径里的编号不是 UUID，或者 `force_del` 不是布尔值，请求校验没过（`detail` 是数组）。",
+        "model": ErrorResponse,
+        "content": examples(
+            {
+                "编号不是 UUID": {
+                    "detail": [
+                        {
+                            "type": "uuid_parsing",
+                            "loc": ["path", "project_id"],
+                            "msg": "Input should be a valid UUID, invalid character: found `n` at 0",
+                            "input": "not-a-uuid",
+                            "ctx": {"error": "invalid character: found `n` at 0"},
+                        }
+                    ]
+                },
+                "force_del 不是布尔值": {
+                    "detail": [
+                        {
+                            "type": "bool_parsing",
+                            "loc": ["query", "force_del"],
+                            "msg": "Input should be a valid boolean, unable to interpret input",
+                            "input": "maybe",
+                        }
+                    ]
+                },
+            }
+        ),
+    }
+}
+
+
 def project_router(service: ProjectService) -> APIRouter:
     router = APIRouter(prefix="/projects")
 
@@ -199,7 +232,7 @@ def project_router(service: ProjectService) -> APIRouter:
         请求体里缺了 `name`、`name` 不是字符串，或者带了别的键，返回 422（请求校验没过）。
 
         返回 201 和新建的项目，`literature_count` 是 0。
-        项目现在没有改名和删除的接口。
+        项目现在没有改名接口；删除默认是逻辑删除，写 `force_del=true` 才连下面的全部内容一起彻底删掉。
         """
         try:
             created = service.create(project.name)
@@ -223,8 +256,8 @@ def project_router(service: ProjectService) -> APIRouter:
     ) -> ProjectListResponse:
         """列出项目，按 id 倒序，新的在前（id 是 uuid7，前缀带毫秒时间戳）。
 
-        不带分页参数给第一页 20 条。`total` 是项目的总条数。每个项目带
-        `literature_count`。还没有项目时 `items` 是空数组、`total` 是 0。
+        不带分页参数给第一页 20 条。`total` 是项目的总条数，已经逻辑删除的项目不出现，
+        也不算在 `total` 里。每个项目带 `literature_count`。还没有项目时 `items` 是空数组、`total` 是 0。
         `page` 超出总页数不报错，`items` 是空数组；`page` 小于 1 或 `page_size`
         超出 1 到 100 返回 422，`detail` 是 `page must be at least 1` 或
         `page_size must be between 1 and 100`。
@@ -252,13 +285,55 @@ def project_router(service: ProjectService) -> APIRouter:
     ) -> ProjectResponse:
         """取一个项目。
 
-        编号不是 UUID 返回 422；项目不存在返回 404。
+        编号不是 UUID 返回 422；项目不存在或者已经逻辑删除返回 404。
         """
         try:
             project = service.get(project_id)
         except ProjectNotFound as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return project_response(project)
+
+    @router.delete(
+        "/{project_id}",
+        status_code=204,
+        summary="删除项目",
+        response_description="已删除，没有响应体。",
+        responses=PROJECT_NOT_FOUND | _DELETE_INVALID,
+    )
+    def delete_project(
+        project_id: ProjectId,
+        force_del: Annotated[
+            bool,
+            Query(
+                description=(
+                    "默认 false 只做逻辑删除：项目从列表和所有子资源接口里消失，"
+                    "文献、原件、文本块、问题、模型和设置都留在库里，不能再通过接口访问。"
+                    "true 时彻底删除：连原件一起删掉项目下的全部内容，不能撤销；"
+                    "已经逻辑删除的项目也可以用它按编号清理。"
+                )
+            ),
+        ] = False,
+    ) -> None:
+        """删除一个项目。默认是逻辑删除，`force_del=true` 是彻底删除。
+
+        | `force_del` | 结果 |
+        | --- | --- |
+        | 默认 `false` | 项目从列表和所有子资源接口里消失；文献、原件、文本块、问题、模型和设置都留着，不能再通过接口访问 |
+        | `true` | 删掉项目行和它下面的全部内容：原始文献和原件、文本块和文本块 metadata、文献 metadata、GA 对、问题、模型配置、项目设置。不能撤销 |
+
+        逻辑删除后不能用普通删除再删一次（404）；彻底删除可以对还在的项目和已经逻辑删除的项目调用，
+        只要编号还在。块上还有问题也照删，不按删单篇文献的问题保护规则拒绝。别的项目里的数据不受影响。
+
+        彻底删除先删原件，全部成功后再在一个事务里删库；任一步失败返回 500，项目数据还在，可以重试。
+
+        成功返回 204，没有响应体。
+        项目不存在，或者已经逻辑删除且没写 `force_del=true`，返回 404；同一项目彻底删除第二次也是 404。
+        编号不是 UUID，或者 `force_del` 不是布尔值，返回 422（请求校验没过，`detail` 是数组）。
+        """
+        try:
+            service.delete(project_id, force_del=force_del)
+        except ProjectNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
 
     @router.get(
         "/{project_id}/settings",

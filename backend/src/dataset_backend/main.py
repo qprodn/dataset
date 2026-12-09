@@ -32,7 +32,7 @@ from dataset_backend.question.infrastructure import PostgresQuestionRepository
 from dataset_backend.schema import apply_schema
 
 
-DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的原始文献、原始文献下的文本块、项目级文本块列表（只读，带问题数）、项目的问题生成设置和模型配置、挂在文献上的 GA 对（体裁与受众对）、单块问题生成，以及手写问题的增删改查；批量生成由前端逐块调用，没有服务端任务。答案、领域标签和导出还没有做成接口。
+DESCRIPTION = """数据集制作的后端接口。现在有项目的增删查、项目里的原始文献、原始文献下的文本块、项目级文本块列表（只读，带问题数）、项目的问题生成设置和模型配置、挂在文献上的 GA 对（体裁与受众对）、单块问题生成，以及手写问题的增删改查；删除项目默认是逻辑删除，写 `force_del=true` 才连原件一起彻底删掉。批量生成由前端逐块调用，没有服务端任务。答案、领域标签和导出还没有做成接口。
 
 **约定**
 
@@ -41,7 +41,7 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 - 时间都是 UTC，ISO 8601 格式，形如 `2026-12-04T08:00:00.123456+00:00`。
 - 列表接口分页：请求带 `page`（页码，从 1 开始，默认 1）和 `page_size`（每页几条，默认 20，最大 100）；响应是 `{"items": 本页内容, "total": 命中的总条数, "page": 当前页码, "page_size": 本页条数}`。排序一律按 id 倒序：id 是 uuid7，前缀带毫秒时间戳，等于新的在前（同一毫秒里的几条相对顺序不定；id 全序，翻页不重不漏）。只有两个例外，都按 id 升序、先生成的在前：问题列表，以及项目级文本块列表（先按文献编号，再按块编号）。`page` 超出总页数不报错，`items` 是空数组、`total` 照常；`page` 小于 1 或 `page_size` 超出 1 到 100 返回 422。
 - 出错时响应体是 `{"detail": ...}`。`detail` 的原文是英文，各接口的说明里列了每种情况和对应的原文：
-  - **404**：编号不存在。别的项目里的模型、文献、文本块、GA 对和问题一律当作不存在；一块文本块不属于路径里这篇文献、一对 GA 不属于路径里这篇文献时，也当作不存在。
+  - **404**：编号不存在，或者项目已经逻辑删除。别的项目里的模型、文献、文本块、GA 对和问题一律当作不存在；一块文本块不属于路径里这篇文献、一对 GA 不属于路径里这篇文献时，也当作不存在。
   - **422**：请求校验没过（`detail` 是数组），或者违反了规则（`detail` 是一句话），比如名称是空的、文献 metadata 不是字符串键值对、原件的类型不接受、检索条件不合规、分页参数越界、文本块数组是空的、块的正文是空白、GA 对的标题是空的、问题文本是空的、生成题数 `count` 不在 1 到 50、提示词缺 `{{text}}` 或 `{{count}}`、输出语言不是 `source`/`zh`/`en`、文献没有文本块、没有选中模型；文献的文本块上还有问题时，默认的删文献和文本块整组重传也会被拒绝。
   - **502**：上游模型调用失败：鉴权被拒、服务端错误、连不上。`detail` 只带上游状态码和简短原因，不带请求体和密钥。GA 对生成和连通性测试的超时也按 502 报。
   - **504**：上游模型超时。问题生成按这个报；GA 对生成和连通性测试的超时按 502 报。
@@ -73,12 +73,13 @@ DESCRIPTION = """数据集制作的后端接口。现在有项目、项目里的
 15. `GET /projects/{project_id}/chunks` 看项目里所有文本块和它们的问题数
 16. `POST /projects/{project_id}/chunks/{chunk_id}/questions/generate` 给一块文本块生成问题
 17. `POST /projects/{project_id}/questions` 手写问题；`GET /projects/{project_id}/questions` 列问题和筛问题；`PATCH`/`DELETE /projects/{project_id}/questions/{question_id}` 改文本或删除
+18. `DELETE /projects/{project_id}` 删除项目：默认逻辑删除，项目从所有接口里消失，数据留在库里；写 `force_del=true` 彻底删除文献、原件、文本块、GA 对、问题、模型配置和设置，不能撤销
 """
 
 TAGS = [
     {
         "name": "项目",
-        "description": "项目是一次制作，原始文献都在项目里。现在能新建项目、列出项目、取单个项目；项目不改名，也不删除。项目还挂着两个生成用的配置：模型（含当前选中的模型）和问题生成设置（问题提示词、输出语言），分别见「模型配置」和这里的设置接口。",
+        "description": "项目是一次制作，原始文献都在项目里。现在能新建、列出、取单个、删除项目；项目不改名。删除默认是逻辑删除：项目从所有接口里消失，数据留在库里，可以在界面上删除但不能在界面上恢复；写 `force_del=true` 才彻底删掉文献、原件、文本块和文本块 metadata、文献 metadata、GA 对、问题、模型配置和设置，块上还有问题也照删。项目还挂着两个生成用的配置：模型（含当前选中的模型）和问题生成设置（问题提示词、输出语言），分别见「模型配置」和这里的设置接口。",
     },
     {
         "name": "原始文献",
@@ -116,7 +117,7 @@ def create_app(
     llm_client_factory: LlmClientFactory | None = None,
 ) -> FastAPI:
     files = FileService(PostgresObjectRepository(database_url), object_store)
-    project = ProjectService(PostgresProjectRepository(database_url))
+    project = ProjectService(PostgresProjectRepository(database_url), files)
     literature = LiteratureService(PostgresLiteratureRepository(database_url), files, project)
     chunk_repository = PostgresChunkRepository(database_url)
     chunks = ChunkService(

@@ -371,6 +371,11 @@ export async function getProject(id: string): Promise<Project> {
   return readJson(await request(`/projects/${id}`))
 }
 
+// 界面只做逻辑删除；forceDel 留给接口调用方彻底删除，不在页面里露出来。
+export async function deleteProject(id: string, forceDel = false): Promise<void> {
+  await request(`/projects/${id}?force_del=${forceDel}`, { method: "DELETE" })
+}
+
 export async function getProjectSettings(projectId: string): Promise<ProjectSettings> {
   return readJson(await request(`/projects/${projectId}/settings`))
 }

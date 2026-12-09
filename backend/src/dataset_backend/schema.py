@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS project.project (
 ALTER TABLE project.project
     ADD COLUMN IF NOT EXISTS selected_model_id uuid;
 
+-- Deleting a project is logical by default (see ADR 0025): the row and all of
+-- its contents stay, and every query filters deleted projects out. The delete
+-- endpoint's force_del removes everything for real.
+ALTER TABLE project.project
+    ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+
 -- Every piece of literature belongs to a project (see ADR 0018). The application
 -- enforces that; the database keeps no foreign keys.
 CREATE TABLE IF NOT EXISTS literature.literature (

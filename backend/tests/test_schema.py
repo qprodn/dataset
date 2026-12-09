@@ -45,6 +45,7 @@ def test_startup_creates_the_project_table(database_url: str) -> None:
         "name",
         "created_at",
         "selected_model_id",
+        "deleted_at",
     ]
 
 
@@ -255,6 +256,28 @@ def test_startup_adds_an_optional_selected_model_to_existing_projects(
         ).fetchone()
 
     assert column == ("uuid", "YES")
+
+
+def test_startup_adds_an_optional_deleted_at_to_existing_projects(
+    database_url: str,
+) -> None:
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "ALTER TABLE project.project DROP COLUMN IF EXISTS deleted_at"
+        )
+
+        apply_schema(database_url)
+        apply_schema(database_url)
+
+        column = connection.execute(
+            """
+            SELECT data_type, is_nullable FROM information_schema.columns
+            WHERE table_schema = 'project' AND table_name = 'project'
+              AND column_name = 'deleted_at'
+            """
+        ).fetchone()
+
+    assert column == ("timestamp with time zone", "YES")
 
 
 def test_startup_creates_the_ga_pair_table(database_url: str) -> None:

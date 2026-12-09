@@ -1,7 +1,7 @@
 """默认跳过的两个用例：平时不跑，显式打开才跑。
 
 E2E_SLOW=1：确认线上的 200MB 请求体上限真的生效，要在公网传 200MB 以上的数据，要好几分钟。
-E2E_CREATE_PROJECT=1：确认「新建项目」在线上可用；建出来的项目没有接口能删，会永久留在首页。
+E2E_CREATE_PROJECT=1：确认「新建项目」在线上可用，跑完用 `force_del=true` 彻底删掉它。
 """
 
 from collections.abc import Iterator
@@ -33,8 +33,8 @@ def slow(e2e_config: E2EConfig) -> None:
 def create_project(e2e_config: E2EConfig) -> None:
     if not e2e_config.create_project:
         pytest.skip(
-            "新建项目的用例会在首页永久留下一个项目，而且没有接口能删它，默认跳过；"
-            "设环境变量 E2E_CREATE_PROJECT=1 打开。"
+            "新建项目的用例会临时建一个项目，默认跳过；"
+            "设环境变量 E2E_CREATE_PROJECT=1 打开。跑完会用 force_del=true 彻底删掉它。"
         )
 
 
@@ -113,3 +113,10 @@ def test_create_project_works_and_literature_can_be_imported_and_deleted_in_it(
     assert inside.literature_count() == 1
     inside.deleted(imported["id"])
     assert inside.literature_count() == 0
+
+    # 清理用彻底删除：普通删除只把项目藏起来，临时项目会在库里越积越多。
+    deleted = api.delete(f"/projects/{project_id}?force_del=true")
+    api.expect(deleted, 204)
+    api.expect(api.get(f"/projects/{project_id}"), 404)
+    remaining = items_on_all_pages(api, "/projects")
+    assert [item for item in remaining if item["id"] == project_id] == []

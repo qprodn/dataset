@@ -87,12 +87,12 @@ def _project_problem(found: list[dict[str, Any]]) -> str:
     if not found:
         return (
             f"线上没有名称是「{TEST_PROJECT_NAME}」的项目。测试只在这个专用项目里动文献，"
-            "先新建一个（POST /projects，名称就是它）再重跑；项目没有删除接口，建一次就够。"
+            "先新建一个（POST /projects，名称就是它）再重跑；建错了可以 DELETE /projects/{project_id}?force_del=true 彻底删掉。"
         )
     ids = "、".join(project["id"] for project in found)
     return (
         f"线上有 {len(found)} 个名称是「{TEST_PROJECT_NAME}」的项目（{ids}），测试只认恰好一个。"
-        "项目没有删除接口，直接在库里删到只剩一个，再重跑。"
+        "用 DELETE /projects/{project_id}?force_del=true 删到只剩一个，再重跑。"
     )
 
 
